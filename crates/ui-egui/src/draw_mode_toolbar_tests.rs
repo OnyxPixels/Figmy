@@ -253,6 +253,8 @@ fn draw_modes_standing_tools_are_painted_above_the_pill() {
         u.app.session.prefs.theme = name.into();
         u.frame(vec![]);
         let all = all_buttons(&mut u);
+        #[cfg(target_os = "macos")]
+        let theme = theme.with_accent(crate::theme::system_accent());
         assert!(crate::theme::Tokens::get(&u.ctx) == theme, "the theme took");
         let get = |l: &str| all.iter().find(|(n, _)| n == l).map(|(_, r)| *r).unwrap_or_else(|| panic!("no {l} button"));
         let (mv, pen, pencil) = (get("Move"), get("Pen"), get("Pencil"));

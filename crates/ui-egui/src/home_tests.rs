@@ -66,18 +66,21 @@ fn templates_tab(u: &mut Ui) -> Vec<Shape> {
 fn the_sidebar_has_recents_online_and_templates_and_no_placeholders() {
     let mut u = first_run();
     let s = shapes(&mut u);
-    assert!(has_text(&s, "Recents") && has_text(&s, "Online") && has_text(&s, "Templates"));
+    assert!(has_text(&s, crate::home::HOME_LABEL) && has_text(&s, "Online") && has_text(&s, "Templates"));
     assert!(!has_text(&s, "Drafts") && !has_text(&s, "Community"));
     u.ctx.enable_accesskit();
     u.frame(vec![]);
     let nodes: Vec<_> = u.frame_output(vec![]).platform_output.accesskit_update.unwrap().nodes.into_iter().map(|(_, n)| n).collect();
     let tab = |label: &str| nodes.iter().find(|n| n.role() == Role::Tab && n.label() == Some(label)).unwrap_or_else(|| panic!("no tab {label}"));
-    assert_eq!((tab("Recents").is_selected(), tab("Online").is_selected(), tab("Templates").is_selected()), (Some(true), Some(false), Some(false)));
+    assert_eq!(
+        (tab(crate::home::HOME_LABEL).is_selected(), tab("Online").is_selected(), tab("Templates").is_selected()),
+        (Some(true), Some(false), Some(false))
+    );
     // In reading order: Recents, Online, Templates.
     let top = |label: &str| tab(label).bounds().unwrap().y0;
-    assert!(top("Recents") < top("Online") && top("Online") < top("Templates"));
+    assert!(top(crate::home::HOME_LABEL) < top("Online") && top("Online") < top("Templates"));
     // Each is clicked into, and `ui.inspect` and `ui.set {homeSection}` name them the same way.
-    for (label, section) in [("Online", Section::Online), ("Templates", Section::Templates), ("Recents", Section::Recents)] {
+    for (label, section) in [("Online", Section::Online), ("Templates", Section::Templates), (crate::home::HOME_LABEL, Section::Recents)] {
         let s = shapes(&mut u);
         click(&mut u, text_center(&s, label));
         assert_eq!(u.app.ui.home_view.section, section);
@@ -316,7 +319,7 @@ fn home_search_field_filters_as_typed_and_a_section_click_clears_it() {
     let s = settle(&mut u);
     assert_eq!(u.app.ui.home_view.file_query, "glacier");
     assert!(has_text(&s, "Glacier") && !has_text(&s, "Forest"));
-    click(&mut u, text_center(&s, "Recents"));
+    click(&mut u, text_center(&s, crate::home::HOME_LABEL));
     assert!(u.app.ui.home_view.file_query.is_empty());
     let s = shapes(&mut u);
     assert!(has_text(&s, "Forest"));
@@ -536,7 +539,7 @@ fn tab_walks_the_sidebar_in_order_before_a_sections_controls() {
         }
     }
     let at = |name: &str| names.iter().position(|n| n == name).unwrap_or_else(|| panic!("Tab never reached {name:?}: {names:?}"));
-    assert!(at("Recents") < at("Online") && at("Online") < at("Templates") && at("Templates") < at("Open file"), "{names:?}");
+    assert!(at(crate::home::HOME_LABEL) < at("Online") && at("Online") < at("Templates") && at("Templates") < at("Open file"), "{names:?}");
 }
 
 /// A temporary directory of its own for a test's files, removed with them when dropped.
@@ -1093,4 +1096,31 @@ fn a_discarded_pass_does_not_reopen_a_second_tab_on_the_home_screen() {
     let opened = u.app.session.docs.len();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(opened, 0, "the missing file is reported; the one closed before it waits for the next press");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_home_centers_the_action_row_and_keeps_recent_files_above_tips() {
+    let mut u = first_run();
+    u.ctx.enable_accesskit();
+    u.app.session.prefs.recent_files = vec!["/missing/home-layout-test.figcraft".into()];
+    for width in [1800., 1440., 1220.] {
+        u.screen = egui::vec2(width, 1072.);
+        let s = settle(&mut u);
+        assert!(text_center(&s, "Recent files").y < text_center(&s, "Getting started").y);
+        let nodes = u.frame_output(vec![]).platform_output.accesskit_update.unwrap().nodes;
+        let button = |name: &str| {
+            nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::Button && n.label() == Some(name) && n.bounds().is_some_and(|b| b.x0 >= 240.))
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap()
+        };
+        let left = button("New design file");
+        let right = button("Open file");
+        assert!((left.y0 - right.y0).abs() < 1., "{width}: {left:?} {right:?}");
+        assert!(((left.x0 - 240.) - (f64::from(width) - right.x1)).abs() < 2., "{width}: {left:?} {right:?}");
+    }
 }

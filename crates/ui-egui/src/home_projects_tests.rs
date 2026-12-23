@@ -150,7 +150,7 @@ fn type_text(u: &mut Ui, text: &str) {
 fn the_sidebar_has_the_library_and_its_favourites_open_a_folder() {
     let mut l = lib("sidebar");
     let s = shapes(&mut l.u);
-    for item in ["Recents", "All projects", "All folders", "Favorites", "NORTHWIND BUILDERS"] {
+    for item in [crate::home::HOME_LABEL, "All projects", "All folders", "Favorites", "NORTHWIND BUILDERS"] {
         assert!(has_text(&s, item), "{item}");
     }
     assert_eq!(projects(&l.u)["favorites"], serde_json::json!(["NORTHWIND BUILDERS"]));

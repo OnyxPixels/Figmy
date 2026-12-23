@@ -37,8 +37,9 @@ fn rectangle_corner_handles_round_the_corners() {
     assert_eq!(hs.len(), 4, "one handle inside each corner");
     let at = |h: [f64; 2]| Point::new(h[0], h[1]);
     assert_eq!(hs[0].0, ShapeHandle::Radius { corner: 0 });
-    assert!(((at(hs[0].1) - Point::new(100.0, 100.0)).hypot() - 10.0).abs() < 1e-9, "at radius 0 a handle sits a little inside its corner");
-    assert!(((at(hs[2].1) - Point::new(300.0, 220.0)).hypot() - 10.0).abs() < 1e-9, "the bottom right one too");
+    let expected_inset = if cfg!(target_os = "macos") { 15.0 } else { 10.0 };
+    assert!(((at(hs[0].1) - Point::new(100.0, 100.0)).hypot() - expected_inset).abs() < 1e-9, "at radius 0 a handle sits a little inside its corner");
+    assert!(((at(hs[2].1) - Point::new(300.0, 220.0)).hypot() - expected_inset).abs() < 1e-9, "the bottom right one too");
     // Dragging the top-left handle along the diagonal rounds every corner, in one undo step.
     drag(&mut s, (hs[0].1[0], hs[0].1[1]), (130.0, 128.0), false);
     let r = radii(&s, id);
@@ -55,6 +56,17 @@ fn rectangle_corner_handles_round_the_corners() {
     drag(&mut s, (br[0], br[1]), (290.0, 210.0), true);
     let r = radii(&s, id);
     assert!(r.iter().zip([0.0, 0.0, 10.0, 0.0]).all(|(a, b)| (a - b).abs() < 1e-6), "silent: Alt changes one corner (pinned): {r:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn radius_is_reachable_further_inside_at_different_zooms() {
+    let mut s = Session::new();
+    let id = create(&mut s, "shape.rectangle", json!({"x":0,"y":0,"width":200,"height":120}));
+    for zoom in [0.5, 1.0, 3.0] {
+        let p = Point::new(200.0 - 14.0 / zoom, 120.0 - 14.0 / zoom);
+        assert_eq!(hit(s.doc().unwrap(), &[id], p, zoom), Some((id, ShapeHandle::Radius { corner: 2 })));
+    }
 }
 
 #[test]

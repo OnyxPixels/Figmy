@@ -126,7 +126,10 @@ impl Menu {
         let ctx = self.0.ctx().clone();
         let bar_clicked = ctx.data(|d| d.get_temp::<Id>(bar_key)).is_some_and(|bar| ctx.interaction_snapshot(|i| i.clicked == Some(bar)));
         let popup = if bar_clicked { self.0.close_behavior(egui::PopupCloseBehavior::IgnoreClicks) } else { self.0 };
-        popup.show(|ui| fitted(ui, rows, bar_key, content))
+        popup.show(|ui| {
+            crate::theme::menu_entrance(ui);
+            fitted(ui, rows, bar_key, content)
+        })
     }
 }
 
@@ -278,7 +281,7 @@ fn lit_row(
         (!shortcut.is_empty()).then(|| ui.painter().layout_no_wrap(crate::toolbar::pretty_shortcut(shortcut), regular(11.0), Color32::PLACEHOLDER));
     let trail = keys.as_ref().map_or(0.0, |k| k.size().x + MENU_PAD).max(art_w);
     let w = ui.available_width().max(menu_row_width(lead + text.size().x, trail).ceil());
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0 + 2. * crate::theme::density(ui)), Sense::click());
     a11y::menu_item(&resp, label, shortcut, None);
     // The keyboard's item is highlighted like the hovered one, and scrolled into view in a menu
     // taller than its room.
@@ -288,7 +291,7 @@ fn lit_row(
     }
     let hovered = lit || resp.hovered() || resp.has_focus();
     if hovered {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.menu_hover);
     }
     // These menus sit on the theme's popup fill (white in the light theme), not on the dark
     // `t.menu` of the menu bar: the theme's text, white only on the green highlight (#972).
@@ -335,6 +338,7 @@ pub(crate) fn row(ui: &mut Ui, h: f32, add: impl FnOnce(&mut Ui)) {
 
 /// [`row`], returning the area the row takes.
 pub(crate) fn row_rect(ui: &mut Ui, h: f32, add: impl FnOnce(&mut Ui)) -> Rect {
+    let h = if h >= 32. { h + 4. * crate::theme::density(ui) } else { h };
     block(ui, h, (h - FIELD_H) / 2.0, add)
 }
 
@@ -353,6 +357,7 @@ pub(crate) fn block(ui: &mut Ui, h: f32, inset_y: f32, add: impl FnOnce(&mut Ui)
 /// controls (a highlighted fill, stroke or effect row).
 pub(crate) fn row_target(ui: &mut Ui, h: f32, fill: Option<Color32>, add: impl FnOnce(&mut Ui)) -> egui::Response {
     let w = ui.available_width();
+    let h = if h >= 32. { h + 4. * crate::theme::density(ui) } else { h };
     let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::CLICK);
     if let Some(fill) = fill {
         ui.painter().rect_filled(r, CornerRadius::ZERO, fill);

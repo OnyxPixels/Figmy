@@ -95,10 +95,14 @@ fn sketch_key(lib: &'static str, c: &Choice) -> SketchKey {
 }
 
 pub fn show(app: &mut FigApp, ui: &mut Ui) {
+    browse(app, ui, None);
+}
+
+pub(crate) fn browse(app: &mut FigApp, ui: &mut Ui, query: Option<&str>) {
     let t = Tokens::get(ui.ctx());
     let installed: Vec<&'static Library> = LIBRARIES.iter().filter(|l| icons::installed(l)).collect();
     offer_downloads(app, ui, &installed);
-    let choice_id = Id::unique("icons_choice");
+    let choice_id = if query.is_some() { Id::unique("resource_choice") } else { Id::unique("icons_choice") };
     let mut c: Choice = ui.data(|d| d.get_temp(choice_id)).unwrap_or_default();
     let Some(lib) = installed.iter().find(|l| l.id == c.library).or(installed.first()).copied() else {
         widgets::note(ui, tr("Download an icon library to search its icons and place them in your design."), t.text_secondary);
@@ -108,7 +112,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     if !lib.variants.contains(&c.variant.as_str()) {
         c.variant = lib.variants[0].to_string();
     }
-    controls(ui, &installed, lib, &mut c);
+    if let Some(q) = query {
+        c.query = q.to_owned();
+    }
+    controls(ui, &installed, lib, &mut c, query.is_none());
     sketch_pad(ui, &mut c);
     let names = icons::names(lib, &c.variant);
     let (hits, fresh) = sketch_hits(ui, lib, &c);
@@ -173,6 +180,7 @@ fn offer_downloads(app: &mut FigApp, ui: &mut Ui, installed: &[&Library]) {
 
 fn variant_label(v: &str) -> &'static str {
     match v {
+        "solid" => tr("Solid"),
         "thin" => tr("Thin"),
         "light" => tr("Light"),
         "bold" => tr("Bold"),
@@ -183,7 +191,7 @@ fn variant_label(v: &str) -> &'static str {
 }
 
 /// Library and variant, search, size and colour.
-fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut Choice) {
+fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut Choice, search: bool) {
     let w = ui.available_width();
     // The variant names are short; the library's name takes the rest.
     let variant_w = 84.0;
@@ -210,11 +218,13 @@ fn controls(ui: &mut Ui, installed: &[&'static Library], lib: &Library, c: &mut 
             }
         });
     });
-    let (row, _) = ui.allocate_exact_size(vec2(w, 36.0), Sense::hover());
-    let field = Rect::from_min_max(pos2(row.min.x + 12.0, row.min.y + 6.0), pos2(row.max.x - 12.0, row.max.y - 2.0));
-    let r = widgets::search_box(ui, field, Id::unique("icons_search"), &mut c.query, tr("Search icons"));
-    if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        c.query.clear();
+    if search {
+        let (row, _) = ui.allocate_exact_size(vec2(w, 36.0), Sense::hover());
+        let field = Rect::from_min_max(pos2(row.min.x + 12.0, row.min.y + 6.0), pos2(row.max.x - 12.0, row.max.y - 2.0));
+        let r = widgets::search_box(ui, field, Id::unique("icons_search"), &mut c.query, tr("Search icons"));
+        if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            c.query.clear();
+        }
     }
     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 0)).show(ui, |ui| {
         widgets::setting_row(ui, tr("Size"), |ui| {

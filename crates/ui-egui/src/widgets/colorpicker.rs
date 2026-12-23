@@ -937,7 +937,7 @@ fn picked_bytes(file: &serde_json::Value) -> Option<Vec<u8>> {
 
 /// Ask for an image file for `target`: an image paint keeps its fill mode, crop, position and
 /// adjustments.
-fn upload_image(app: &mut FigApp, target: &PickerTarget) {
+pub(crate) fn upload_image(app: &mut FigApp, target: &PickerTarget) {
     let target = target.clone();
     // Camera raw files fill as the image they develop to; a video fills as a video.
     let files: Vec<&str> =

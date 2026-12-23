@@ -182,6 +182,14 @@ impl P<'_> {
 
 /// Paint `icon` centred in `rect` (a 16-unit glyph scaled to fit) in `color`.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
+    #[cfg(target_os = "macos")]
+    if super::iconoir::paint(painter, rect, icon, color).is_some() {
+        return;
+    }
+    portable(painter, rect, icon, color);
+}
+
+pub(super) fn portable(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let ppp = painter.ctx().pixels_per_point();
     let px = 1.0 / ppp;
     // Physical pixels per grid unit: whole steps from 16 px up (quarter steps on fractional
@@ -899,7 +907,7 @@ fn draw(p: &P, icon: Icon) {
             p.dot(7.5, 2.0, 1.5);
             p.dot(7.5, 13.0, 1.5);
         }
-        Variable => {
+        Variable | VariableBraces => {
             // A hexagon with a dot: an original mark for "bind a value".
             let pts: Vec<(f32, f32)> = (0..6)
                 .map(|i| {

@@ -1,5 +1,4 @@
-//! FigCraft's icon set, drawn in code from simple primitives on a 16×16 grid. Original artwork
-//! (MIT OR Apache-2.0): no third-party icons are used anywhere.
+//! Iconoir on macOS, with a portable primitive renderer as fallback.
 //!
 //! The grid is pixel-exact at 16 px: 1-unit strokes sit on half coordinates (pixel centres) and
 //! fills on whole ones. Larger boxes scale by whole steps and smaller ones are hinted: straight
@@ -24,6 +23,8 @@ macro_rules! icons {
 }
 
 mod draw;
+#[cfg(target_os = "macos")]
+mod iconoir;
 
 pub use draw::{paint, paint_outlines};
 
@@ -168,6 +169,7 @@ icons! {
     Reset,
     Detach,
     Variable,
+    VariableBraces,
     Clock,
     /// A branch of a file: a vertical stem with a second track forking off it.
     Branch,
@@ -322,7 +324,7 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, size: f32, active: bool, tooltip: &
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(5), bg);
+    ui.painter().rect_filled(rect, egui::CornerRadius::same(crate::theme::CONTROL_RADIUS), bg);
     let col = if active { t.accent_text } else { t.icon };
     // The glyph at its native 16 px in the usual buttons, smaller in compact ones.
     let glyph = if size >= 22.0 { 16.0 } else { 12.0 };
@@ -388,6 +390,7 @@ mod tests {
     /// The gradient kinds' icons show a fade: a mesh whose vertices run from opaque to clear.
     #[test]
     fn gradient_icons_fade() {
+        use draw::portable as paint;
         let ctx = egui::Context::default();
         for icon in [Icon::GradientLinear, Icon::GradientRadial, Icon::GradientAngular, Icon::GradientDiamond] {
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -478,11 +481,12 @@ mod tests {
         assert_ne!(rotation, radius);
     }
 
-    /// The shapes `icon` paints in a 32-point box at the origin: two points per grid unit.
+    /// The portable renderer’s shapes `icon` paints in a 32-point box at the origin: two points per grid unit.
     fn shapes_at_32(icon: Icon) -> Vec<Shape> {
         let ctx = egui::Context::default();
-        let mut out =
-            ctx.run_ui(egui::RawInput::default(), |ui| paint(ui.painter(), Rect::from_min_size(Pos2::ZERO, Vec2::splat(32.0)), icon, Color32::WHITE));
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            draw::portable(ui.painter(), Rect::from_min_size(Pos2::ZERO, Vec2::splat(32.0)), icon, Color32::WHITE)
+        });
         out.textures_delta.clear();
         out.shapes.into_iter().map(|c| c.shape).collect()
     }

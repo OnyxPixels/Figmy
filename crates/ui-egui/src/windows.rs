@@ -531,6 +531,11 @@ pub fn on_close_request(app: &mut FigApp, ctx: &Context) {
     if app.ui.quit || !ctx.input(|i| i.viewport().close_requested()) {
         return;
     }
+    #[cfg(target_os = "macos")]
+    if crate::photo::hold_close(app, ctx) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        return;
+    }
     request_close(app, ctx);
 }
 
@@ -542,6 +547,10 @@ pub fn on_close_request(app: &mut FigApp, ctx: &Context) {
 pub(crate) fn close_decision(app: &mut FigApp, ctx: &Context) -> CloseDecision {
     if app.ui.quit {
         return CloseDecision::Close;
+    }
+    #[cfg(target_os = "macos")]
+    if crate::photo::hold_close(app, ctx) {
+        return CloseDecision::Hold;
     }
     let hold = !app.unsaved().is_empty() || !app.windows.list.is_empty();
     request_close(app, ctx);

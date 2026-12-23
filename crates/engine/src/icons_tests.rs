@@ -24,11 +24,16 @@ fn tgz(files: &[(&str, &str)]) -> Vec<u8> {
 
 #[test]
 fn archive_paths_map_to_variants_and_names_and_nothing_else_gets_out() {
-    let [phosphor, bootstrap] = &LIBRARIES;
+    let [phosphor, bootstrap, ..] = &LIBRARIES;
     assert_eq!((phosphor.place)("package/assets/regular/star.svg").as_deref(), Some("regular/star.svg"));
     assert_eq!((phosphor.place)("package/assets/bold/star-four-bold.svg").as_deref(), Some("bold/star-four.svg"));
     assert_eq!((bootstrap.place)("package/icons/heart.svg").as_deref(), Some("regular/heart.svg"));
     assert_eq!((bootstrap.place)("package/icons/heart-fill.svg").as_deref(), Some("fill/heart.svg"));
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!((LIBRARIES[2].place)("package/icons/solid/star.svg").as_deref(), Some("solid/star.svg"));
+        assert_eq!((LIBRARIES[3].place)("package/icons/star.svg").as_deref(), Some("regular/star.svg"));
+    }
     for outside in [
         "package/assets/bold/../../evil-bold.svg",
         "package/assets/heavy/star-heavy.svg",
@@ -37,7 +42,9 @@ fn archive_paths_map_to_variants_and_names_and_nothing_else_gets_out() {
         "package/icons/sub/x.svg",
         "package/icons/Upper.svg",
     ] {
-        assert_eq!((phosphor.place)(outside).or((bootstrap.place)(outside)), None, "{outside}");
+        for lib in &LIBRARIES {
+            assert_eq!((lib.place)(outside), None, "{outside}");
+        }
     }
 }
 

@@ -235,7 +235,7 @@ fn the_stamp_flyout_searches_and_picks_library_stickers() {
     u.ctx.data_mut(|d| d.remove::<String>(egui::Id::unique("sticker_query")));
     click(&mut u, caret);
     let shown = named(&mut u);
-    assert!(has(&shown, "Recents"));
+    assert!(has(&shown, crate::home::HOME_LABEL));
     assert!(shown.iter().filter(|(l, _)| l == "Heart badge").count() >= 2, "in Recents and in its library");
 }
 

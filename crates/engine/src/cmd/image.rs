@@ -9,6 +9,8 @@ use super::{CommandSpec, ok};
 use crate::params::{f64_of, get, req_index, req_string, req_targets, string, targets};
 use crate::{EngineError, Result, Session, bad, spec};
 
+#[cfg(target_os = "macos")]
+pub mod layers;
 mod vectorize;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -23,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "image.replace",
             "Replace image",
-            "{ids?, target? (fill|stroke, default fill), index? (default each layer's top image paint) | style (a colour style: id or name), index? (default its top image paint) | slots ([{id, fills, index, range: [start,end] | null}], paint slots as selection.colors names them, text ranges included), data (base64) | path}  puts the image in the paint, keeping its fill mode, crop, position and adjustments; a paint at `index` that isn't an image becomes one, filling the layer; returns {image, width, height, changed}",
+            "{ids?, target? (fill|stroke, default fill), index? (default each layer's top image paint) | style (a colour style: id or name), index? (default its top image paint) | slots ([{id, fills, index, range: [start,end] | null}], paint slots as selection.colors names them, text ranges included), cropOrigin? (macOS: [left, top] in source pixels, resize the layer to the replacement at the original scale), data (base64) | path | pixelLayers (macOS, one indexed fill, {active, adjustments? (disabled bool, exposure in hundredths of EV -300..300, contrast/highlights/shadows/temperature/saturation/vibrance -100..100, sharpness/grain 0..100, blur 0..20 px, curves [4][5] offsets -255..255, levels [black, gamma offset, white clip], hsl [6][3], balance [3], monochrome bool, vignette -100..100), layers: [{name, visible, locked?, opacity? (0-255), blend?, corrections? (same as adjustments), correctionMask? (grayscale PNG), data: base64 PNG, mask?: base64 grayscale PNG}]})}  puts the image in the paint, keeping its fill mode, crop, position and adjustments; a paint at `index` that isn't an image becomes one, filling the layer; returns {image, width, height, changed}",
             true,
             replace
         ),
@@ -337,9 +339,50 @@ impl ReplaceInto {
 fn replace(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "image.replace";
     let into = ReplaceInto::of(cmd, s, p)?;
+    #[cfg(target_os = "macos")]
+    let frame = if let Some(origin) = p.get("cropOrigin") {
+        let ReplaceInto::Layers { stroke: false, index: Some(_), .. } = &into else { return Err(bad(cmd, "expected one indexed image fill")) };
+        let [x, y]: [i32; 2] = serde_json::from_value(origin.clone()).map_err(|_| bad(cmd, "expected pixel origin [left, top]"))?;
+        let (f, w, h) = crop_box(cmd, s, p)?;
+        let (x0, y0, x1, y1) = f.rect;
+        let (iw, ih) = f.image;
+        let PaintKind::Image(img) = &f.paint.kind else { return Err(bad(cmd, "expected image")) };
+        Some((f.id, f.index, img.rotation.rem_euclid(4), [x, y], (x0 * w, y0 * h), (iw, ih), ((x1 - x0) * w / iw, (y1 - y0) * h / ih)))
+    } else {
+        None
+    };
+    #[cfg(target_os = "macos")]
+    let (bytes, sources) = if let Some(stack) = p.get("pixelLayers") {
+        let ReplaceInto::Layers { ids, stroke: false, index: Some(index) } = &into else {
+            return Err(bad(cmd, "use one indexed fill for pixel layers"));
+        };
+        if ids.len() != 1 || p.get("data").is_some() || p.get("path").is_some() || s.doc()?.node(ids[0]).and_then(|n| n.fills.get(*index)).is_none() {
+            return Err(bad(cmd, "expected one existing fill and only pixelLayers"));
+        }
+        let (bytes, stack, resources) = layers::prepare(stack)?;
+        (bytes, Some((ids[0], *index, stack, resources)))
+    } else {
+        (super::create::image_bytes(cmd, p)?, None)
+    };
+    #[cfg(not(target_os = "macos"))]
     let bytes = super::create::image_bytes(cmd, p)?;
     let doc = s.doc_mut()?;
     let (image, width, height) = crate::cmd::create::add_readable_image(doc, bytes).map_err(|e| bad(cmd, e))?;
+    #[cfg(target_os = "macos")]
+    if let Some((id, index, rotation, [x, y], (ox, oy), (iw, ih), (sx, sy))) = frame {
+        let (x, y, w, h) = (f64::from(x), f64::from(y), f64::from(width), f64::from(height));
+        let (left, top, rw, rh) = match rotation {
+            1 => (iw - y - h, x, h, w),
+            2 => (iw - x - w, ih - y - h, w, h),
+            3 => (y, ih - x - w, h, w),
+            _ => (x, y, w, h),
+        };
+        reframe(cmd, doc, id, (ox + left * sx, oy + top * sy, rw * sx, rh * sy))?;
+        if let Some(Paint { kind: PaintKind::Image(img), .. }) = doc.get_mut(id)?.fills.get_mut(index) {
+            img.scale_mode = ImageScaleMode::Crop;
+            img.crop = Some([1., 0., 0., 1., 0., 0.]);
+        }
+    }
     let (changed, at) = match &into {
         ReplaceInto::Layers { ids, stroke, index } => (put_image(doc, ids, *stroke, *index, &image)?, *index),
         ReplaceInto::Style { id, index } => (put_style_image(doc, id, *index, &image), *index),
@@ -361,6 +404,13 @@ fn replace(s: &mut Session, p: &Value) -> Result<Value> {
             },
         ));
     }
+    #[cfg(target_os = "macos")]
+    if let Some((id, index, stack, resources)) = sources {
+        layers::store(doc, resources, width, height);
+        if let Some(Paint { kind: PaintKind::Image(img), .. }) = doc.get_mut(id)?.fills.get_mut(index) {
+            img.pixel_layers = Some(Box::new(stack));
+        }
+    }
     Ok(json!({"image": image, "width": width, "height": height, "changed": changed}))
 }
 
@@ -369,6 +419,7 @@ fn replace(s: &mut Session, p: &Value) -> Result<Value> {
 fn set_image(paint: &mut Paint, image: &str) {
     match &mut paint.kind {
         PaintKind::Image(img) => {
+            img.pixel_layers = None;
             if img.image != image {
                 img.image = image.to_string();
                 img.rendition = None;

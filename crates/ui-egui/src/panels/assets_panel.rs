@@ -13,6 +13,9 @@
 //! when their tile first shows (a few per frame), are cached, and re-render only when their
 //! component's layers change (compared by the document's shared layer snapshots).
 
+#[cfg(target_os = "macos")]
+mod resources;
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -456,6 +459,9 @@ fn fold_title(ui: &mut Ui, w: f32, name: &str, open: bool, folder: bool) -> bool
     let chevron = Rect::from_center_size(pos2(hr.min.x + PAD + 5.0, hr.center().y), vec2(12.0, 12.0));
     let name_x = chevron.max.x + 6.0;
     let chevron = flip_rect(rtl, hr, chevron);
+    // Iconoir's arrow includes the stroke outside the nominal path.
+    #[cfg(target_os = "macos")]
+    let chevron = chevron.shrink(1.0);
     icons::paint(ui.painter(), chevron, crate::widgets::disclosure_icon(open, rtl), t.icon_secondary);
     let (font, col) = if folder { (regular(11.0), t.text_secondary) } else { (semibold(11.0), t.text) };
     let at = pos2(flip_x(rtl, hr, name_x), hr.center().y);
@@ -711,6 +717,10 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let doc = ds.doc.clone();
     let (uid, revision) = (ds.uid, ds.revision);
     let q = search_row(app, ui, w);
+    #[cfg(target_os = "macos")]
+    if resources::browse(app, ui, &q) {
+        return;
+    }
     // Two open files can share a revision, a search and libraries: the tab's uid tells them apart.
     let key = (uid, revision, q.clone(), libraries_key(app, &doc));
     let listing_id = Id::unique("asset_listing");

@@ -808,6 +808,19 @@ pub(super) fn paint_paste(s: &mut Session, p: &Value, fills: bool) -> Result<Val
         };
         let previous = img.image.clone();
         img.image = place(previous.clone())?;
+        if let Some(stack) = &mut img.pixel_layers {
+            if stack.composite == previous {
+                stack.composite = img.image.clone();
+                for layer in &mut stack.layers {
+                    layer.image = place(layer.image.clone())?;
+                    for mask in [&mut layer.mask, &mut layer.correction_mask].into_iter().flatten() {
+                        *mask = place(mask.clone())?;
+                    }
+                }
+            } else {
+                img.pixel_layers = None;
+            }
+        }
         if let Some(r) = &mut img.rendition {
             if r.original == previous {
                 r.original = img.image.clone();

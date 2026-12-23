@@ -105,9 +105,8 @@ notarize() {
 }
 
 # ---- icon --------------------------------------------------------------------------------------
-# The .icns is generated here from the committed PNGs (assets/app-icon/figcraft-<size>.png, made by
-# `cargo xtask icon`); it is never committed.
-ICONS="$ROOT/assets/app-icon"
+# Iconoir pen on a purple tile, padded for macOS.
+ICONS="$ROOT/packaging/macos/figmy"
 ICONSET="$WORK/FigCraft.iconset"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do

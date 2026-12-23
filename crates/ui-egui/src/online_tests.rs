@@ -231,7 +231,7 @@ fn owned_requests(script: &Shared) -> Vec<(String, usize)> {
 fn nothing_is_asked_until_the_section_opens_then_each_server_once() {
     let (mut h, script) = harness(vec![record(SERVER, "a", true), record(OTHER, "b", false), record(SERVER, "c", false)]);
     let shapes = h.frames(2);
-    assert!(has_text(&shapes, "Recents") && has_text(&shapes, "Online") && !has_text(&shapes, "Online files"));
+    assert!(has_text(&shapes, crate::home::HOME_LABEL) && has_text(&shapes, "Online") && !has_text(&shapes, "Online files"));
     assert!(script.lock().unwrap().asked.is_empty(), "the home screen alone asks nothing");
     let shapes = open(&mut h);
     assert!(has_text(&shapes, "Online files") && !has_text(&shapes, "Open files"));
@@ -254,7 +254,7 @@ fn nothing_is_asked_until_the_section_opens_then_each_server_once() {
     assert_eq!(script.lock().unwrap().asked.len(), 2);
     // Leaving and coming back asks again, once.
     let shapes = h.frames(1);
-    let shapes = click(&mut h, &shapes, "Recents");
+    let shapes = click(&mut h, &shapes, crate::home::HOME_LABEL);
     assert!(has_text(&shapes, "Open files"));
     open(&mut h);
     assert_eq!(script.lock().unwrap().asked.len(), 4);

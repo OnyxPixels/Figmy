@@ -6,6 +6,12 @@ use serde_json::json;
 
 use crate::{FigApp, NoServices, Services, theme::Tokens};
 
+fn platform_palette(tokens: Tokens) -> Tokens {
+    #[cfg(target_os = "macos")]
+    let tokens = tokens.with_accent(crate::theme::system_accent());
+    tokens
+}
+
 fn frame(ctx: &Context, app: &mut FigApp, system: Option<Theme>) {
     app.before_input(ctx);
     let mut output = ctx.run_ui(RawInput { system_theme: system, ..Default::default() }, |ui| app.ui(ui));
@@ -18,7 +24,7 @@ fn fresh_app_uses_system_dark_theme_on_its_first_frame() {
     let mut app = FigApp::new(Session::empty(), Box::new(NoServices));
     frame(&ctx, &mut app, Some(Theme::Dark));
     assert!(app.ui.dark, "a first run must use the OS dark theme before drawing");
-    assert_eq!(Tokens::get(&ctx), Tokens::dark());
+    assert_eq!(Tokens::get(&ctx), platform_palette(Tokens::dark()));
     assert_eq!(app.session.prefs.theme, "system", "following the OS must remain a preference, not a saved snapshot");
 }
 
@@ -31,7 +37,7 @@ fn first_run_and_preferences_without_a_theme_follow_system_light() {
         let mut app = FigApp::new(session, Box::new(NoServices));
         frame(&ctx, &mut app, Some(Theme::Light));
         assert_eq!(app.session.prefs.theme, "system");
-        assert_eq!(Tokens::get(&ctx), Tokens::light());
+        assert_eq!(Tokens::get(&ctx), platform_palette(Tokens::light()));
     }
 }
 
@@ -44,7 +50,7 @@ fn saved_manual_themes_survive_startup_and_os_changes() {
         let mut app = FigApp::new(session, Box::new(NoServices));
         for system in [Theme::Dark, Theme::Light, Theme::Dark] {
             frame(&ctx, &mut app, Some(system));
-            assert_eq!(Tokens::get(&ctx), expected);
+            assert_eq!(Tokens::get(&ctx), platform_palette(expected));
             assert_eq!(app.session.prefs.theme, saved);
         }
     }
@@ -82,7 +88,7 @@ fn unavailable_system_theme_uses_the_existing_light_fallback() {
     let mut app = FigApp::new(Session::empty(), Box::new(NoServices));
     app.session.execute("view.themeSystem", &json!({})).unwrap();
     frame(&ctx, &mut app, None);
-    assert_eq!(Tokens::get(&ctx), Tokens::light());
+    assert_eq!(Tokens::get(&ctx), platform_palette(Tokens::light()));
 }
 
 /// Services whose colour scheme answer stands in for the platform's (winit gives no theme on Linux
@@ -101,7 +107,7 @@ fn without_a_system_theme_the_colour_scheme_services_decide() {
         let mut app = FigApp::new(Session::empty(), Box::new(Scheme(dark)));
         app.session.execute("view.themeSystem", &json!({})).unwrap();
         frame(&ctx, &mut app, None);
-        assert_eq!(Tokens::get(&ctx), expected);
+        assert_eq!(Tokens::get(&ctx), platform_palette(expected));
         assert_eq!(app.ui.dark, expected.dark);
     }
 }
@@ -123,7 +129,7 @@ fn manual_themes_ignore_the_colour_scheme_services() {
     let mut app = FigApp::new(Session::empty(), Box::new(Scheme(Some(false))));
     app.session.execute("view.themeDark", &json!({})).unwrap();
     frame(&ctx, &mut app, None);
-    assert_eq!(Tokens::get(&ctx), Tokens::dark());
+    assert_eq!(Tokens::get(&ctx), platform_palette(Tokens::dark()));
 }
 
 #[test]
@@ -142,7 +148,7 @@ fn the_accent_preference_recolours_both_themes_on_the_next_frame() {
         assert_ne!(ctx.global_style().visuals.selection.bg_fill, builtin.accent.gamma_multiply(0.3), "so does the text selection");
         app.session.execute("pref.accentColor", &json!({"color": "default"})).unwrap();
         frame(&ctx, &mut app, Some(os));
-        assert_eq!(Tokens::get(&ctx), builtin, "back to the built-in green");
+        assert_eq!(Tokens::get(&ctx), platform_palette(builtin), "back to the platform default");
     }
 }
 

@@ -45,7 +45,7 @@ pub struct Library {
 const PHOSPHOR_WEIGHTS: [&str; 6] = ["regular", "thin", "light", "bold", "fill", "duotone"];
 
 /// The libraries the Icons tab offers.
-pub const LIBRARIES: [Library; 2] = [
+pub const LIBRARIES: [Library; if cfg!(target_os = "macos") { 4 } else { 2 }] = [
     Library {
         id: "phosphor",
         name: "Phosphor Icons",
@@ -65,6 +65,34 @@ pub const LIBRARIES: [Library; 2] = [
         size: 883_452,
         sha256: "7b5960145e1ab14a49a117f96a9e5a54a94fdf07f21e302d9e4f88d73dd19f9c",
         place: place_bootstrap,
+    },
+    #[cfg(target_os = "macos")]
+    Library {
+        id: "iconoir",
+        name: "Iconoir",
+        licence: "MIT",
+        variants: &["regular", "solid"],
+        url: "https://registry.npmjs.org/iconoir/-/iconoir-7.12.2.tgz",
+        size: 757_419,
+        sha256: "cc25e7f02b817e0b6b08b1b53d02ab3565b78246754487378cb6ac89639b1cca",
+        place: |path| {
+            let (variant, name) = path.strip_prefix("package/icons/")?.strip_suffix(".svg")?.split_once('/')?;
+            (matches!(variant, "regular" | "solid") && is_name(name)).then(|| format!("{variant}/{name}.svg"))
+        },
+    },
+    #[cfg(target_os = "macos")]
+    Library {
+        id: "lucide",
+        name: "Lucide",
+        licence: "ISC, MIT",
+        variants: &["regular"],
+        url: "https://registry.npmjs.org/lucide-static/-/lucide-static-0.468.0.tgz",
+        size: 4_922_730,
+        sha256: "d87c47325f0b2ac3ad2d6f056889da32b8f1216eafe4ed6534bc02786effe8cc",
+        place: |path| {
+            let name = path.strip_prefix("package/icons/")?.strip_suffix(".svg")?;
+            is_name(name).then(|| format!("regular/{name}.svg"))
+        },
     },
 ];
 

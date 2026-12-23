@@ -96,13 +96,13 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     let t = Tokens::get(ui.ctx());
     let r = ui.max_rect();
     let mut y = r.min.y + 8.0;
-    // Main menu (logo).
+    let (menu, variables) = if cfg!(target_os = "macos") { (Icon::Menu, Icon::VariableBraces) } else { (Icon::Logo, Icon::Styles) };
     let lr = Rect::from_center_size(pos2(r.center().x, y + 16.0), vec2(36.0, 32.0));
     let lresp = ui.interact(lr, ui.scope_id().with("rail_menu"), Sense::click()).tip(tr("Main menu"));
     if lresp.hovered() || app.ui.main_menu {
         ui.painter().rect_filled(lr, CornerRadius::same(6), t.hover);
     }
-    icons::paint(ui.painter(), Rect::from_center_size(lr.center(), vec2(18.0, 18.0)), Icon::Logo, t.icon);
+    icons::paint(ui.painter(), Rect::from_center_size(lr.center(), vec2(18.0, 18.0)), menu, t.icon);
     let mut focused = lresp.has_focus();
     if lresp.clicked() {
         app.ui.main_menu = !app.ui.main_menu;
@@ -115,8 +115,8 @@ pub fn rail(app: &mut FigApp, ui: &mut Ui) -> bool {
     y += 12.0;
     let mut items = vec![
         (Icon::Page, tr("File"), Some(LeftTab::File)),
-        (Icon::Assets, tr("Assets"), Some(LeftTab::Assets)),
-        (Icon::Styles, tr("Variables"), None),
+        (Icon::Assets, if cfg!(target_os = "macos") { tr("Resources") } else { tr("Assets") }, Some(LeftTab::Assets)),
+        (variables, tr("Variables"), None),
     ];
     // The Agent sits with the file tabs on the desktop: it takes the whole panel while it is open.
     #[cfg(not(target_arch = "wasm32"))]
@@ -195,7 +195,7 @@ pub fn left_panel(app: &mut FigApp, ui: &mut Ui) {
     let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
     let fx = |x: f32| crate::widgets::flip_x(rtl, head, x);
     if let Some(title) = match app.ui.left_tab {
-        LeftTab::Assets => Some(tr("Assets")),
+        LeftTab::Assets => Some(if cfg!(target_os = "macos") { tr("Resources") } else { tr("Assets") }),
         LeftTab::Plugins => Some(tr("Plugins")),
         // Reached only in the browser build, where the tab has no conversation.
         LeftTab::Agent => Some(tr("Agent")),
@@ -1529,7 +1529,8 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
     // A mirrored list starts scrolled to its right end, where its rows start (#1904's wide rows);
     // its own scroll state, so switching the UI language doesn't leave it at the left end.
     egui::ScrollArea::both().id_salt(("layer_list", rtl)).auto_shrink([false, false]).stick_to_right(rtl).show_viewport(ui, |ui, viewport| {
-        let pitch = ROW + ui.spacing().item_spacing.y;
+        let row_height = ROW + 4. * crate::theme::density(ui);
+        let pitch = row_height + ui.spacing().item_spacing.y;
         let top = ui.max_rect().top();
         let left = ui.max_rect().left();
         let total = rows.len() as f32 * pitch;
@@ -1538,7 +1539,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         ui.set_width(row_w);
         if let Some(i) = scroll_to {
             // The row at the width in view: revealing a layer scrolls up or down, not sideways.
-            ui.scroll_to_rect(Rect::from_min_size(pos2(left + viewport.min.x, top + i as f32 * pitch), vec2(viewport.width(), ROW)), None);
+            ui.scroll_to_rect(Rect::from_min_size(pos2(left + viewport.min.x, top + i as f32 * pitch), vec2(viewport.width(), row_height)), None);
         }
         if rows.is_empty() {
             ui.add_space(8.0);
@@ -1563,7 +1564,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         let ui = &mut band_ui;
         for (i, row) in rows.iter().enumerate().take(last).skip(first) {
             let Some(n) = doc.node(row.id) else { continue };
-            let (r, resp) = ui.allocate_exact_size(vec2(row_w, ROW), Sense::click_and_drag());
+            let (r, resp) = ui.allocate_exact_size(vec2(row_w, row_height), Sense::click_and_drag());
             let selected = selected_ids.contains(&row.id);
             a11y::layer_row(&mut app.ui.nav, &resp);
             if sel.last() == Some(&row.id) {
@@ -1580,7 +1581,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             a11y::tree_item(&resp, if n.name.is_empty() { tr(n.kind.label()) } else { &n.name }, &info);
             let is_comp = is_component(&n.kind);
             let rr = r.shrink2(vec2(8.0, 0.0));
-            let bg = hierarchy_bg(&roots, i - roots_start, rr, pitch - ROW);
+            let bg = hierarchy_bg(&roots, i - roots_start, rr, pitch - row_height);
             let in_selected = !selected && bg.is_some();
             if let Some((rect, corners)) = bg {
                 // Inside a selected component, variant set or instance the rows take its tint.
@@ -1673,7 +1674,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
             // took no drop at all (#3069). In the list's view: a wide row runs on under the canvas
             // (#1904), and a drag released there lands nowhere; the first and last slots reach half
             // a gap past it.
-            let half_gap = (pitch - ROW) / 2.0;
+            let half_gap = (pitch - row_height) / 2.0;
             let slot = r.expand2(vec2(0.0, half_gap));
             let clip = ui.clip_rect();
             let in_slot = |p: egui::Pos2| {
@@ -1703,7 +1704,7 @@ fn layers(app: &mut FigApp, ui: &mut Ui) {
         if let Some((i, id, depth)) = rename_row.filter(|(i, ..)| !(first..last).contains(i))
             && let Some(n) = doc.node(id)
         {
-            let r = Rect::from_min_size(pos2(band.min.x, top + i as f32 * pitch), vec2(row_w, ROW));
+            let r = Rect::from_min_size(pos2(band.min.x, top + i as f32 * pitch), vec2(row_w, row_height));
             if let Some(new) = rename_field(app, ui, id, depth, &n.name, r) {
                 rename_done = Some((id, new));
             }

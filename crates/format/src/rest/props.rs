@@ -254,6 +254,7 @@ fn image(cx: &mut Ctx, p: &Value) -> ImagePaint {
         tile_transform: figcraft_doc::color::IDENTITY6,
         filters,
         rendition,
+        pixel_layers: None,
         video: Default::default(),
         alt: String::new(),
     }

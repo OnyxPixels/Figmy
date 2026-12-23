@@ -392,7 +392,15 @@ fn preview(app: &mut FigApp, ui: &mut Ui, doc: &Document, id: NodeId, settings: 
     *preview_idx = active_idx;
     let setting = settings.get(active_idx).cloned().or_else(|| doc.node(id).and_then(|n| n.exports.first()).cloned()).unwrap_or_default();
     row(ui, 28.0, |ui| {
-        let selector_w = if settings.len() > 1 { 80.0 } else { 0.0 };
+        let selector_w = if settings.len() <= 1 {
+            0.0
+        } else if cfg!(target_os = "macos") {
+            // Reserve room for the label, the chevron and the gap beside Preview.
+            let label = ui.painter().layout_no_wrap(setting_short_label(active_idx, &setting), regular(11.0), t.text);
+            (label.size().x.ceil() + 32.0).clamp(80.0, 112.0)
+        } else {
+            80.0
+        };
         let toggle_w = (ui.available_width() - selector_w).max(40.0);
         let (r, resp) = ui.allocate_exact_size(vec2(toggle_w, FIELD_H), Sense::click());
         if resp.hovered() {

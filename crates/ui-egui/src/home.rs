@@ -36,10 +36,12 @@ pub enum Section {
     Folder,
 }
 
+pub(crate) const HOME_LABEL: &str = if cfg!(target_os = "macos") { tr_noop("Home") } else { tr_noop("Recents") };
+
 impl Section {
     /// The sidebar, top to bottom (the library's sections after the first three).
     const ALL: [(Section, Icon, &str); 6] = [
-        (Section::Recents, Icon::Home, tr_noop("Recents")),
+        (Section::Recents, Icon::Home, HOME_LABEL),
         (Section::Online, Icon::Online, tr_noop("Online")),
         (Section::Templates, Icon::Assets, tr_noop("Templates")),
         (Section::Projects, Icon::Page, tr_noop("All projects")),
@@ -74,6 +76,8 @@ impl Section {
 #[derive(Default)]
 pub struct Home {
     pub section: Section,
+    #[cfg(target_os = "macos")]
+    join_open: bool,
     /// Searches known files and starter templates together from the home sidebar.
     pub file_query: String,
     /// The Templates search text and kind filter.
@@ -188,6 +192,14 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
         sidebar(app, ui, &t, side);
         let main =
             if rtl { Rect::from_min_max(rect.min, pos2(side.min.x, rect.max.y)) } else { Rect::from_min_max(pos2(side.max.x, rect.min.y), rect.max) };
+        #[cfg(target_os = "macos")]
+        let main = if app.ui.home_view.section == Section::Recents && app.ui.home_view.file_query.trim().is_empty() {
+            // Four template cards or three full-width actions, centered within the workspace.
+            let width = (4. * CARD_W + 3. * GAP + 80.).min(main.width());
+            Rect::from_center_size(main.center(), vec2(width, main.height()))
+        } else {
+            main
+        };
         if app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == Section::Online {
             // Your online files lay themselves out in the area (and scroll their own list).
             let area = main.shrink2(vec2(40.0, 24.0));
@@ -239,6 +251,9 @@ fn dropped(app: &mut FigApp, ctx: &egui::Context) {
 fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
     let mut y = left.min.y + 20.0;
     crate::theme::paint_app_icon(ui, Rect::from_min_size(pos2(left.min.x + 12.0, y - 4.0), vec2(32.0, 32.0)));
+    #[cfg(target_os = "macos")]
+    ui.painter().text(pos2(left.min.x + 52., y + 12.), Align2::LEFT_CENTER, "Figmy", semibold(18.), t.text);
+    #[cfg(not(target_os = "macos"))]
     crate::theme::paint_wordmark(ui.painter(), pos2(left.min.x + 52.0, y + 12.0), 16.0, t);
     y += 52.0;
     let search = Rect::from_min_size(pos2(left.min.x + 8.0, y), vec2(SIDEBAR - 16.0, widgets::FIELD_H));
@@ -270,16 +285,17 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
         let resp = ui.interact(r, ui.scope_id().with(("home_section", label)), Sense::click());
         let current = app.ui.home_view.file_query.trim().is_empty() && app.ui.home_view.section == section;
         a11y::tab(&resp, tr(label), current);
+        let font = if cfg!(target_os = "macos") { if current { semibold(13.) } else { regular(13.) } } else { regular(12.) };
         if current || resp.hovered() {
             ui.painter().rect_filled(r, CornerRadius::same(5), if current { t.selected_row } else { t.hover });
         }
         focus_ring(ui, t, r, &resp, 5);
         if crate::i18n::right_to_left() {
             icons::paint(ui.painter(), Rect::from_min_size(pos2(r.max.x - 26.0, r.center().y - 8.0), vec2(16.0, 16.0)), icon, t.icon);
-            ui.painter().text(pos2(r.max.x - 36.0, r.center().y), Align2::RIGHT_CENTER, tr(label), regular(12.0), t.text);
+            ui.painter().text(pos2(r.max.x - 36.0, r.center().y), Align2::RIGHT_CENTER, tr(label), font, t.text);
         } else {
             icons::paint(ui.painter(), Rect::from_min_size(pos2(r.min.x + 10.0, r.center().y - 8.0), vec2(16.0, 16.0)), icon, t.icon);
-            ui.painter().text(pos2(r.min.x + 36.0, r.center().y), Align2::LEFT_CENTER, tr(label), regular(12.0), t.text);
+            ui.painter().text(pos2(r.min.x + 36.0, r.center().y), Align2::LEFT_CENTER, tr(label), font, t.text);
         }
         if resp.clicked() {
             app.ui.home_view.section = section;
@@ -291,7 +307,9 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
     let pref_y = (left.max.y - 44.0).max(y + 12.0);
     // The favourites under them, down to Preferences.
     let rest = Rect::from_min_max(pos2(left.min.x + 8.0, y + 14.0), pos2(left.max.x - 8.0, pref_y - 12.0));
-    crate::home_projects::sidebar(app, ui, t, rest);
+    if !cfg!(target_os = "macos") || !app.session.projects.favorites.is_empty() {
+        crate::home_projects::sidebar(app, ui, t, rest);
+    }
     if pref_y > y + 12.0 {
         ui.painter().line_segment([pos2(left.min.x + 12.0, pref_y - 6.0), pos2(left.max.x - 12.0, pref_y - 6.0)], Stroke::new(1.0, t.border));
     }
@@ -399,12 +417,14 @@ pub(crate) fn subheading(ui: &mut Ui, t: &Tokens, text: &str) {
 }
 
 /// A card with an icon tile, a title and a line under it; true when chosen.
-fn action_card(ui: &mut Ui, t: &Tokens, icon: Icon, title: &str, sub: &str) -> bool {
-    let (r, mut resp) = ui.allocate_exact_size(vec2(260.0, 72.0), Sense::click());
+fn action_card(ui: &mut Ui, t: &Tokens, width: f32, icon: Icon, title: &str, sub: &str) -> bool {
+    let (r, mut resp) = ui.allocate_exact_size(vec2(width, if cfg!(target_os = "macos") { 84. } else { 72. }), Sense::click());
     a11y::button(&resp, title);
     // One line each inside the card; a long translation ends with an ellipsis, in full on hover.
     let text_w = r.width() - 72.0;
-    let (title_shown, sub_shown) = (widgets::elide_font(ui, title, text_w, semibold(12.0)), widgets::elide(ui, sub, text_w));
+    let (title_font, sub_font) = if cfg!(target_os = "macos") { (semibold(14.), regular(12.)) } else { (semibold(12.), regular(11.)) };
+    let (title_shown, sub_shown) =
+        (widgets::elide_font(ui, title, text_w, title_font.clone()), widgets::elide_font(ui, sub, text_w, sub_font.clone()));
     if title_shown != title || sub_shown != sub {
         resp = resp.on_hover_text(format!("{title}\n{sub}"));
     }
@@ -412,21 +432,74 @@ fn action_card(ui: &mut Ui, t: &Tokens, icon: Icon, title: &str, sub: &str) -> b
     let ir = Rect::from_min_size(pos2(r.min.x + 16.0, r.center().y - 16.0), vec2(32.0, 32.0));
     ui.painter().rect_filled(ir, CornerRadius::same(6), t.accent);
     icons::paint(ui.painter(), ir.shrink(8.0), icon, t.accent_on);
-    ui.painter().text(pos2(r.min.x + 60.0, r.center().y - 8.0), Align2::LEFT_CENTER, title_shown, semibold(12.0), t.text);
-    ui.painter().text(pos2(r.min.x + 60.0, r.center().y + 9.0), Align2::LEFT_CENTER, sub_shown, regular(11.0), t.text_secondary);
+    ui.painter().text(pos2(r.min.x + 60.0, r.center().y - 8.0), Align2::LEFT_CENTER, title_shown, title_font, t.text);
+    ui.painter().text(pos2(r.min.x + 60.0, r.center().y + 9.0), Align2::LEFT_CENTER, sub_shown, sub_font, t.text_secondary);
     resp.clicked()
 }
 
+#[cfg(target_os = "macos")]
+fn home_header(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
+    ui.add_space(8.);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(tr(HOME_LABEL)).font(semibold(26.)).color(t.text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let label = tr("Join shared file");
+            let button = egui::Button::new(egui::RichText::new(label).font(semibold(12.)).color(t.accent_text))
+                .fill(t.selected_row)
+                .corner_radius(6.)
+                .min_size(vec2(124., 32.));
+            if ui.add(button).on_hover_text(tr("Work together using an invite link or code")).clicked() {
+                app.ui.home_view.join_open = !app.ui.home_view.join_open;
+            }
+        });
+    });
+    if app.ui.home_view.join_open || app.ui.live.joining.is_some() {
+        ui.add_space(16.);
+        ui.label(egui::RichText::new(tr("Join with a code")).font(semibold(14.)).color(t.text));
+        ui.add_space(4.);
+        ui.label(
+            egui::RichText::new(tr("Enter the code or link from Share to work together in the same file."))
+                .font(regular(12.))
+                .color(t.text_secondary),
+        );
+        ui.add_space(10.);
+        crate::live::join_row(app, ui, (ui.available_width() - 90.).clamp(60., 340.));
+    }
+    ui.add_space(24.);
+}
+
 fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
-    heading(ui, t, tr("Recents"));
+    #[cfg(target_os = "macos")]
+    home_header(app, ui, t);
+    #[cfg(not(target_os = "macos"))]
+    heading(ui, t, tr(HOME_LABEL));
+    let width = if cfg!(target_os = "macos") {
+        let w = ui.available_width();
+        let count = if app.restore_offered() { 4 } else { 3 };
+        let columns = if w >= count as f32 * 230. + (count - 1) as f32 * GAP {
+            count
+        } else if count == 4 && w >= 480. {
+            2
+        } else {
+            1
+        };
+        // Leave fractional rounding room so the last card never wraps by a fraction of a point.
+        let card = (w - GAP * (columns - 1) as f32) / columns as f32;
+        (card * 16.).floor() / 16.
+    } else {
+        260.
+    };
     let (mut new_file, mut new_board, mut open, mut restore) = (false, false, false, false);
     ui.horizontal_wrapped(|ui| {
-        new_file = action_card(ui, t, Icon::PenNib, tr("New design file"), tr("Start from a blank canvas"));
-        new_board = action_card(ui, t, Icon::Board, tr("New board"), tr("Sticky notes, shapes and connectors"));
-        open = action_card(ui, t, Icon::Page, tr("Open file"), tr("Open .figcraft, .svg or images"));
+        if cfg!(target_os = "macos") {
+            ui.spacing_mut().item_spacing.y = 12.;
+        }
+        new_file = action_card(ui, t, width, Icon::PenNib, tr("New design file"), tr("Start from a blank canvas"));
+        new_board = action_card(ui, t, width, Icon::Board, tr("New board"), tr("Sticky notes, shapes and connectors"));
+        open = action_card(ui, t, width, Icon::Page, tr("Open file"), tr("Open .figcraft, .svg or images"));
         // This run started without the last one's windows and tabs.
         if app.restore_offered() {
-            restore = action_card(ui, t, Icon::WinRestore, tr("Restore last session"), tr("Reopen its windows and tabs"));
+            restore = action_card(ui, t, width, Icon::WinRestore, tr("Restore last session"), tr("Reopen its windows and tabs"));
         }
     });
     if restore {
@@ -439,19 +512,23 @@ fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
     if open {
         app.open_dialog();
     }
-    // Join a file someone shared (the Join dialog shows what the join is doing).
-    subheading(ui, t, tr("Join with a code"));
-    ui.scope(|ui| {
-        ui.set_max_width(540.0);
-        crate::live::join_row(app, ui, 260.0);
-    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        // Join a file someone shared (the Join dialog shows what the join is doing).
+        subheading(ui, t, tr("Join with a code"));
+        ui.scope(|ui| {
+            ui.set_max_width(540.0);
+            crate::live::join_row(app, ui, 260.0);
+        });
+    }
     opened_join(app);
-    if !app.session.prefs.getting_started_dismissed {
+    let first_run = crate::home_recents::listed(&app.session.prefs.recent_files).next().is_none();
+    if (!cfg!(target_os = "macos") || first_run) && !app.session.prefs.getting_started_dismissed {
         ui.add_space(28.0);
         getting_started(app, ui, t);
     }
     open_files(app, ui, t, "");
-    if crate::home_recents::listed(&app.session.prefs.recent_files).next().is_none() {
+    if first_run {
         // A first run: nothing to reopen yet, so offer something to start from.
         subheading(ui, t, tr("Start from a template"));
         let shown: Vec<&Template> = TEMPLATES.iter().take(FIRST_RUN).collect();
@@ -463,6 +540,10 @@ fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
         return;
     }
     crate::home_recents::section(app, ui, t, "");
+    if cfg!(target_os = "macos") && !app.session.prefs.getting_started_dismissed {
+        ui.add_space(24.);
+        getting_started(app, ui, t);
+    }
 }
 
 /// List each open file matching by name, path or design text across all pages once.
@@ -525,7 +606,7 @@ fn opened_join(app: &mut FigApp) {
 /// The Getting started card: short tips with their shortcuts as the keymap has them now, and a
 /// button that puts the card away (Help ▸ Getting started brings it back).
 fn getting_started(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
-    let width = ui.available_width().min(3.0 * CARD_W + 2.0 * GAP);
+    let width = if cfg!(target_os = "macos") { ui.available_width() } else { ui.available_width().min(3.0 * CARD_W + 2.0 * GAP) };
     let columns = if width >= 720.0 { 3 } else { 1 };
     let (cell_w, cell_h) = ((width - 32.0) / columns as f32, 62.0);
     let rows = TIPS.len().div_ceil(columns);

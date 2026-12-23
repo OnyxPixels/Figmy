@@ -1,9 +1,21 @@
 //! Design tokens (UI3 light and dark) and fonts.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+use std::sync::OnceLock;
 
 use egui::epaint::text::VariationCoords;
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Stroke, TextStyle, Visuals};
+
+/// Resolve AppKit's dynamic colour each frame, including after a System Settings change.
+#[cfg(target_os = "macos")]
+pub fn system_accent() -> Color32 {
+    use objc2_app_kit::{NSColor, NSColorSpace};
+    let Some(c) = NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()) else {
+        return Color32::from_rgb(0, 122, 255);
+    };
+    let byte = |x: f64| (255. * x).round() as u8;
+    Color32::from_rgb(byte(c.redComponent()), byte(c.greenComponent()), byte(c.blueComponent()))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {
@@ -503,6 +515,45 @@ impl Tokens {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn set_density(ctx: &Context, value: i8) {
+    let step = f32::from(value.signum());
+    ctx.data_mut(|d| d.insert_temp(tokens_id().with("density"), step));
+    ctx.global_style_mut(|s| {
+        s.spacing.item_spacing.y += step * 2.;
+        s.spacing.button_padding.y += step;
+        s.spacing.interact_size.y += step * 2.;
+    });
+}
+
+pub(crate) fn density(ui: &egui::Ui) -> f32 {
+    ui.data(|d| d.get_temp::<f32>(tokens_id().with("density"))).unwrap_or_default()
+}
+
+pub(crate) fn floating_fill(t: &Tokens) -> Color32 {
+    if cfg!(target_os = "macos") { t.panel.gamma_multiply(0.94) } else { t.panel }
+}
+
+/// Fade the first frames of a newly opened menu without shifting its click targets.
+pub(crate) fn menu_entrance(ui: &mut egui::Ui) {
+    if !cfg!(target_os = "macos") || ui.style().animation_time <= 0. {
+        return;
+    }
+    let id = ui.scope_id().with("menu-entrance");
+    let frame = ui.ctx().cumulative_frame_nr();
+    let now = ui.input(|i| i.time);
+    let start = ui.data_mut(|d| {
+        let start = d.get_temp::<(u64, f64)>(id).filter(|(last, _)| frame.saturating_sub(*last) <= 1).map_or(now, |(_, start)| start);
+        d.insert_temp(id, (frame, start));
+        start
+    });
+    let progress = ((now - start) as f32 / 0.12).clamp(0., 1.);
+    if progress < 1. {
+        ui.multiply_opacity(1. - 0.24 * (1. - progress).powi(2));
+        ui.ctx().request_repaint();
+    }
+}
+
 /// Stable id for temporary theme tokens.
 fn tokens_id() -> egui::Id {
     egui::Id::unique("figcraft_tokens")
@@ -556,7 +607,7 @@ pub(crate) const PANEL_RADIUS: u8 = 8;
 /// Corner radius of menus, popups and flyouts.
 pub(crate) const MENU_RADIUS: u8 = 6;
 /// Corner radius of buttons, fields and the rows inside menus.
-pub(crate) const CONTROL_RADIUS: u8 = 5;
+pub(crate) const CONTROL_RADIUS: u8 = if cfg!(target_os = "macos") { 6 } else { 5 };
 
 /// egui visuals for tokens `t`.
 fn visuals(t: Tokens) -> Visuals {
@@ -639,6 +690,19 @@ pub fn install_fonts(ctx: &Context, system: bool, cjk: u8) {
     // Figtree first; Inter after it draws the letters Figtree lacks (Cyrillic, Greek, Vietnamese)
     // and the whole UI with a craft-fonts checkout that has no Figtree.
     let (mut regular, mut semi) = (Vec::new(), Vec::new());
+    // Use the installed macOS UI face without shipping system font bytes.
+    // Keep distinct weights even in local builds without the optional Craft fonts.
+    #[cfg(target_os = "macos")]
+    {
+        static SYSTEM: OnceLock<Option<FontData>> = OnceLock::new();
+        if let Some(face) = SYSTEM.get_or_init(|| std::fs::read("/System/Library/Fonts/SFNS.ttf").ok().map(FontData::from_owned)) {
+            for (name, weight, list) in [("mac-ui", 450., &mut regular), ("mac-ui-semibold", 625., &mut semi)] {
+                let coords = VariationCoords::new([(b"wght", weight), (b"opsz", 17.)]);
+                fonts.font_data.insert(name.into(), Arc::new(face.clone().tweak(FontTweak { coords, ..Default::default() })));
+                list.push(name.to_string());
+            }
+        }
+    }
     for family in ["Figtree", "Inter"] {
         let Some(r) = find(family, "Regular") else { continue };
         let key = family.to_lowercase();
@@ -817,7 +881,14 @@ pub fn paint_wordmark(painter: &egui::Painter, left_center: egui::Pos2, size: f3
     painter.text(egui::pos2(left_center.x + fig_width, left_center.y), egui::Align2::LEFT_CENTER, "Craft", font, t.accent_text);
 }
 
-/// Paint the owner's original chameleon icon from the existing app asset.
+#[cfg(target_os = "macos")]
+pub fn paint_app_icon(ui: &egui::Ui, rect: egui::Rect) {
+    let t = Tokens::get(ui.ctx());
+    ui.painter().rect_filled(rect, egui::CornerRadius::same((rect.width() * 0.22) as u8), t.accent);
+    crate::icons::paint(ui.painter(), rect.shrink(rect.width() * 0.14), crate::icons::Icon::Pen, t.accent_on);
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn paint_app_icon(ui: &egui::Ui, rect: egui::Rect) {
     static ICON: OnceLock<Option<egui::ColorImage>> = OnceLock::new();
     let image = ICON.get_or_init(|| {

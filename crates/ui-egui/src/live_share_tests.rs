@@ -616,6 +616,12 @@ fn the_home_screen_joins_with_a_code_and_opens_the_file() {
     let (mut h, script) = harness();
     h.app.ui.home = true;
     let shapes = h.frames(2);
+    #[cfg(target_os = "macos")]
+    let shapes = {
+        assert!(!has_text(&shapes, "Code or invite link"));
+        click(&mut h, &shapes, "Join shared file");
+        h.frames(2)
+    };
     assert!(has_text(&shapes, "Join with a code") && has_text(&shapes, "Code or invite link") && has_text(&shapes, "Join"));
     click(&mut h, &shapes, "Code or invite link");
     type_text(&mut h, "K7M-2QX-9TD");

@@ -5,7 +5,11 @@ author, source and licence. `cargo xtask assets` fails if a file under `assets/`
 `docs/images/` is missing from this list.
 
 FigCraft's user-interface icons are drawn in code (`crates/ui-egui/src/icons.rs`): original work,
-MIT OR Apache-2.0. No third-party icon sets are used.
+MIT OR Apache-2.0. The lasso loop and object selection marquee in `crates/ui-egui/src/photo/controls.rs` are original drawings under the same terms. On macOS the interface uses SVGs in `crates/ui-egui/src/icons/iconoir/`
+and the design-nib macOS tile renders in `packaging/macos/figmy/`
+from [Iconoir 7.12.2](https://iconoir.com/) by Luca Burgio, MIT (see the adjacent LICENSE). The component glyph uses the solid keyframes variant. The Mac sidebar uses the regular menu and code-brackets icons. The Home glyph (home.svg) is the regular home-simple-door variant from the same package.
+The macOS pixel editor links [PhotoCraft](https://github.com/storytold/photocraft/tree/8ac34cdfa0fa29dbff435698fd8e1f5557662205)
+paint, geom and algo, MIT OR Apache-2.0, by the ArtCraft Team and PhotoCraft contributors.
 
 ## Assets in this repository
 
@@ -49,3 +53,7 @@ egui's default fonts (compiled into the `egui`/`epaint` crates) keep their own l
 | Path | Contributor | Source | Licence | Review |
 |---|---|---|---|---|
 | `crates/ui-egui/locales/ar.toml` | @hussain-hz with OpenAI Codex (AI-assisted) | Original Arabic wording from FigCraft's English catalog and engine command labels; no proprietary localisation consulted | MIT OR Apache-2.0 | Draft; native-speaker review and maintainer approval pending |
+
+### Optional macOS icon libraries
+
+The Icons panel can download [Iconoir 7.12.2](https://registry.npmjs.org/iconoir/-/iconoir-7.12.2.tgz) (MIT) and [Lucide Static 0.468.0](https://registry.npmjs.org/lucide-static/-/lucide-static-0.468.0.tgz) (ISC with MIT portions from Feather). These optional catalogs are fetched on request. The package LICENSE is kept with each installed set. The hashes are pinned in `crates/engine/src/icons.rs`.

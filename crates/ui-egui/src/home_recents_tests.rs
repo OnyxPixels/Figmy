@@ -53,9 +53,18 @@ fn relative_times_at_each_boundary() {
 
 #[test]
 fn columns_follow_the_width() {
-    for (width, columns) in
-        [(100.0, 1), (259.0, 1), (300.0, 1), (551.0, 1), (552.0, 2), (700.0, 2), (850.0, 3), (1120.0, 3), (1600.0, 5), (3000.0, 8)]
-    {
+    for (width, columns) in [
+        (100.0, 1),
+        (259.0, 1),
+        (300.0, 1),
+        (2. * CARD_MIN + GAP - 1., 1),
+        (2. * CARD_MIN + GAP, 2),
+        (700.0, 2),
+        (850.0, 3),
+        (1120.0, 3),
+        (1600.0, 5),
+        (3000.0, 8),
+    ] {
         let (n, card) = grid_columns(width);
         assert_eq!(n, columns, "{width}");
         assert!(card <= CARD_MAX, "{width}: {card}");
@@ -331,7 +340,9 @@ fn a_click_selects_a_double_click_opens() {
     assert_eq!(file(&recents(&u), "pic")["selected"], true);
     // The selection is drawn as an accent border.
     let s = settle(&mut u);
-    let border = s.iter().any(|s| matches!(s, Shape::Rect(r) if r.stroke.width == 2.0 && r.stroke.color == crate::theme::ACCENT));
+    let t = crate::theme::Tokens::get(&u.ctx);
+    let accent = crate::theme::accent_over(&t, t.hover);
+    let border = s.iter().any(|s| matches!(s, Shape::Rect(r) if r.stroke.width == 2.0 && r.stroke.color == accent));
     assert!(border, "a 2-point accent border");
     double_click(&mut u, at);
     assert!(!u.app.ui.home, "a double-click opens");
@@ -630,4 +641,53 @@ fn files_deleted_while_in_view_show_as_gone() {
     h.frame(vec![egui::Event::WindowFocused(true)]);
     // Well under the regular interval, so only the focus can have caused it.
     assert!(wait_n(&mut h, "art", false, 30), "read again on getting the focus back");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn space_previews_without_opening_and_returns_keyboard_to_card() {
+    let (mut u, _, _) = home("preview-key");
+    u.ctx.enable_accesskit();
+    let shapes = settle(&mut u);
+    click_with(&mut u, text_center(&shapes, "art"), PointerButton::Primary);
+    press(&mut u, Key::Space);
+    let visible = |u: &mut Ui| texts(&flat(&u.frame_output(vec![]).shapes)).iter().any(|s| s == "Close");
+    assert!(visible(&mut u));
+    assert!(u.app.ui.home);
+    press(&mut u, Key::Space);
+    assert!(!visible(&mut u));
+    assert!(crate::a11y::focused_name(&u.ctx).starts_with("art, "));
+    press(&mut u, Key::Enter);
+    assert!(!u.app.ui.home);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn disconnected_storage_shows_recovery_advice_and_preserves_preferences() {
+    let (mut u, paths, _) = home("unavailable");
+    u.app.session.prefs.recent_files = vec![paths[4].clone()];
+    let shapes = flat(&u.frame_output(vec![]).shapes);
+    assert!(texts(&shapes).iter().any(|s| s.contains("Reconnect the drive")));
+    for width in [1440.0, 800.0] {
+        u.screen.x = width;
+        u.frame(vec![]);
+        let shapes = flat(&u.frame_output(vec![]).shapes);
+        let bounds = |start: &str| {
+            shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Text(t) if t.galley.text().starts_with(start) => Some(t.galley.rect.translate(t.pos.to_vec2())),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let title = bounds("Recent files");
+        let advice = bounds("Files unavailable");
+        assert!((title.left() - advice.left()).abs() < 1.0);
+        assert!(title.top() > bounds("New design file").bottom());
+        assert!(advice.top() > title.bottom() + title.height() / 2.0);
+        assert!(advice.right() <= width && advice.bottom() < bounds("Name").top());
+    }
+    assert_eq!(u.app.session.prefs.recent_files, [paths[4].clone()]);
+    assert_eq!(View::of(&u.app.session.prefs), View::Grid);
 }

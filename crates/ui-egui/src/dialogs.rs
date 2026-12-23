@@ -376,6 +376,15 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
                 #[cfg(not(target_arch = "wasm32"))]
                 crate::design_paste::preferences(app, ui);
                 interface_size(app, ui, prefs.ui_scale);
+                #[cfg(target_os = "macos")]
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("Interface density"));
+                    for (n, label, key) in [(-1, "Compact", "compact"), (0, "Comfortable", "comfortable"), (1, "Spacious", "spacious")] {
+                        if ui.selectable_label(prefs.ui_density.signum() == n, tr(label)).clicked() {
+                            app.run("pref.uiDensity", json!({"density": key}));
+                        }
+                    }
+                });
                 ui.add_space(8.0);
                 crate::board_bar::grid_settings(app, ui);
                 ui.add_space(8.0);
@@ -558,6 +567,7 @@ fn accent_color(app: &mut FigApp, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         for (name, hex) in figcraft_engine::ACCENT_PRESETS {
             let label = match name {
+                "green" if cfg!(target_os = "macos") => tr("macOS"),
                 "green" => tr("Green"),
                 "blue" => tr("Blue"),
                 "purple" => tr("Purple"),
@@ -565,7 +575,10 @@ fn accent_color(app: &mut FigApp, ui: &mut egui::Ui) {
             };
             ui.horizontal(|ui| {
                 let (dot, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                ui.painter().circle_filled(dot.center(), 5.0, crate::theme::accent_color(hex));
+                let color = crate::theme::accent_color(hex);
+                #[cfg(target_os = "macos")]
+                let color = if name == "green" { crate::theme::system_accent() } else { color };
+                ui.painter().circle_filled(dot.center(), 5.0, color);
                 if ui.selectable_label(current == hex, label).clicked() {
                     pick = Some(name.to_string());
                 }
@@ -576,7 +589,13 @@ fn accent_color(app: &mut FigApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         let name = tr("Accent color (hex)");
         ui.label(name);
-        let typed = crate::widgets::text_field_named(ui, egui::Id::unique("pref_accent_color"), &current, 72.0, name);
+        let field = if cfg!(target_os = "macos") && saved.is_empty() {
+            let c = Tokens::get(ui.ctx()).accent;
+            format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())
+        } else {
+            current.clone()
+        };
+        let typed = crate::widgets::text_field_named(ui, egui::Id::unique("pref_accent_color"), &field, 72.0, name);
         // A preset clicked while the field had focus ends the edit in the same frame: the click wins.
         if pick.is_none() {
             pick = typed;

@@ -699,3 +699,35 @@ fn a_held_press_keeps_its_page_point_when_the_canvas_moves() {
     assert_eq!(frame_x(&u, ids[3]), 1410.0);
     assert_eq!(u.app.session.ds().unwrap().history.undo.len(), steps, "no history step");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn minimized_design_keeps_zoom_preview_and_share_interactive() {
+    use crate::live_tests::{flat, has_text, text_center};
+    use egui::accesskit::Role;
+    for (role, label, menu) in [
+        (Role::ComboBox, "Zoom", "Zoom to 50%"),
+        (Role::Button, "Present or preview", "Preview"),
+        (Role::Button, "Share: live session, export", "Share this file"),
+    ] {
+        let (mut u, _) = ui();
+        u.app.run("select.set", json!({"ids":[]}));
+        u.app.run("view.minimize", json!({"on":true}));
+        u.frame(vec![]);
+        let at = control(&mut u, role, label).expect(label);
+        assert!(at.x > u.app.canvas.rect.center().x && at.y < u.app.canvas.rect.center().y);
+        u.button(at, true);
+        u.button(at, false);
+        u.frame(vec![]);
+        let shapes = flat(&u.frame_output(vec![]).shapes);
+        assert!(has_text(&shapes, menu), "{menu}");
+        assert!(u.app.session.selection().is_empty());
+        if label == "Zoom" {
+            let item = text_center(&shapes, menu);
+            u.button(item, true);
+            u.button(item, false);
+            u.frame(vec![]);
+            assert!(has_text(&flat(&u.frame_output(vec![]).shapes), "50%"));
+        }
+    }
+}

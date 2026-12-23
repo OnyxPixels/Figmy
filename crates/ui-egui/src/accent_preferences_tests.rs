@@ -6,6 +6,21 @@ use egui::{Event, Key, Modifiers, Shape};
 
 use crate::live_tests::{Harness, text_center, texts};
 
+const DEFAULT_LABEL: &str = if cfg!(target_os = "macos") { "macOS" } else { "Green" };
+fn default_color() -> egui::Color32 {
+    #[cfg(target_os = "macos")]
+    {
+        crate::theme::system_accent()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        crate::theme::BRAND
+    }
+}
+fn default_hex() -> String {
+    let c = default_color();
+    format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())
+}
 /// Preferences open, scrolled down a step at a time until the accent's hex field shows whole (the
 /// dialog scrolls once it is taller than the window).
 fn preferences(h: &mut Harness) -> Vec<Shape> {
@@ -54,7 +69,7 @@ fn the_accent_controls_fit_the_preferences_width() {
         let all = texts(&shapes);
         let at = |s: &str| all.iter().find(|(t, _, _)| t == s).unwrap_or_else(|| panic!("{s} at {scale}x")).clone();
         let left = at("Accent color").1.x;
-        for s in ["Green", "Blue", "Purple", "Orange", "Accent color (hex)", figcraft_engine::DEFAULT_ACCENT] {
+        for s in [DEFAULT_LABEL, "Blue", "Purple", "Orange", "Accent color (hex)", &default_hex()] {
             let (_, p, size) = at(s);
             assert!(p.x >= left - 0.5 && p.x + size.x <= left + 360.5, "{s} at {scale}x runs out of the dialog: {p:?} {size:?}");
         }
@@ -65,8 +80,8 @@ fn the_accent_controls_fit_the_preferences_width() {
 fn the_accent_is_picked_typed_refused_and_reset_in_preferences() {
     let (mut h, _) = Harness::new();
     let shapes = preferences(&mut h);
-    assert!(accent(&h).is_empty(), "the built-in green to start with");
-    assert!(texts(&shapes).iter().any(|(t, _, _)| t == figcraft_engine::DEFAULT_ACCENT), "the field shows the green in force");
+    assert!(accent(&h).is_empty(), "the system default to start with");
+    assert!(texts(&shapes).iter().any(|(t, _, _)| t == &default_hex()), "the field shows the default in force");
 
     // A preset by its name.
     h.click(text_center(&shapes, "Blue"));
@@ -87,10 +102,10 @@ fn the_accent_is_picked_typed_refused_and_reset_in_preferences() {
     // the bottom of the window, is gone).
     h.skip(crate::clock::TOAST_SECS + 1.0);
     let shapes = h.frames(3);
-    h.click(text_center(&shapes, "Green"));
+    h.click(text_center(&shapes, DEFAULT_LABEL));
     h.frames(3);
     assert!(accent(&h).is_empty(), "the default is not saved");
-    assert_eq!(crate::theme::Tokens::get(&h.ctx).accent, crate::theme::BRAND);
+    assert_eq!(crate::theme::Tokens::get(&h.ctx).accent, default_color());
 }
 
 // A preset clicked while a hex colour is half typed: the edit ends in the same frame, and the
@@ -99,7 +114,7 @@ fn the_accent_is_picked_typed_refused_and_reset_in_preferences() {
 fn a_preset_clicked_while_the_hex_field_is_being_edited_wins() {
     let (mut h, _) = Harness::new();
     let shapes = preferences(&mut h);
-    h.click(text_center(&shapes, figcraft_engine::DEFAULT_ACCENT));
+    h.click(text_center(&shapes, &default_hex()));
     h.frame(vec![Event::Text("#123456".into())]);
     let p = text_center(&shapes, "Purple");
     let button = |pressed| Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };

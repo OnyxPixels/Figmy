@@ -121,6 +121,7 @@ pub struct Prefs {
     /// [`UI_SCALE_MAX`]). The canvas zoom is separate.
     #[serde(deserialize_with = "read_ui_scale")]
     pub ui_scale: f64,
+    pub ui_density: i8,
     /// Files that have a path are saved by themselves a few seconds after they change (the app's
     /// timer; off: only File ▸ Save writes them).
     pub auto_save: bool,
@@ -334,6 +335,7 @@ impl Default for Prefs {
             reduce_motion: false,
             nav_bar_auto_hide: false,
             ui_scale: 1.0,
+            ui_density: 0,
             auto_save: false,
             start_on_home: false,
             keep_unsaved: false,

@@ -41,7 +41,7 @@ pub enum ShapeHandle {
 /// Layers smaller than this on screen (either side, in pixels) show no shape handles.
 pub const MIN_PX: f64 = 48.0;
 /// How far in from its corner a handle sits at least (screen pixels).
-pub const INSET_PX: f64 = 10.0;
+pub const INSET_PX: f64 = if cfg!(target_os = "macos") { 15.0 } else { 10.0 };
 /// The fewest and most points the Count handle sets (a star's range in the help center).
 const COUNT_MIN: f64 = 3.0;
 const COUNT_MAX: f64 = 60.0;

@@ -272,7 +272,7 @@ pub(super) fn submenu_at<R>(ui: &mut Ui, options: SubmenuOptions<'_>, add: impl 
     let aim = aiming(ui);
     let w = ui.available_width();
     // As tall as the rows beside it: a popup's are 26, a menu tree's 28.
-    let (r, resp) = ui.allocate_exact_size(vec2(w, if themed { 26.0 } else { 28.0 }), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, (if themed { 26.0 } else { 28.0 }) + 2. * crate::theme::density(ui)), Sense::click());
     // The keyboard and clicks open it at once; hovering after a moment.
     if resp.has_focus() || resp.clicked() {
         set_open(ui.ctx(), at.root, &at.path, Some(key));
@@ -324,6 +324,7 @@ pub(crate) fn separator(ui: &mut Ui) {
 
 /// A menu panel drawing menu level `at`.
 pub(super) fn menu_frame<R>(ui: &mut Ui, t: &Tokens, at: At, themed: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    crate::theme::menu_entrance(ui);
     // A popup's submenu takes the popup's fill and outline; a menu tree is dark in every theme.
     let (fill, stroke) = if themed { (ui.visuals().window_fill, ui.visuals().window_stroke) } else { (t.menu, Stroke::NONE) };
     egui::Frame::NONE
@@ -437,7 +438,7 @@ pub(super) fn indented_item(
     t: &Tokens,
 ) -> (bool, bool) {
     let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0 + 2. * crate::theme::density(ui)), Sense::click());
     a11y::menu_item(&resp, label, shortcut, checked.then_some(true));
     if !enabled {
         a11y::disabled(&resp);
@@ -449,7 +450,7 @@ pub(super) fn indented_item(
     a11y::own_focus(&resp);
     let hov = plain_row_hover(ui, &resp) && enabled;
     if hov {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.menu_hover);
     }
     let col = if enabled { t.menu_text } else { t.menu_dim };
     if checked {
@@ -472,7 +473,7 @@ pub(super) fn indented_item(
 
 fn paint_submenu_row(ui: &mut Ui, r: Rect, label: &str, highlight: bool, t: &Tokens, themed: bool) {
     if highlight {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.menu_hover);
     }
     // In a popup it reads like the popup's rows (`right::menu_row`): the theme's text, white only
     // on the highlight, and the label where theirs start.

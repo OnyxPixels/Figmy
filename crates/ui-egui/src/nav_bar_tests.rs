@@ -15,6 +15,7 @@ use crate::layers_drag_tests::Ui;
 use crate::panel_width_tests::control;
 use crate::{LeftTab, Services, layers};
 
+const RESOURCE_TAB: &str = if cfg!(target_os = "macos") { "Resources" } else { "Assets" };
 const WINDOW_W: f32 = 1440.0;
 const COMMAND: &str = "view.autoHideNavBar";
 
@@ -104,7 +105,7 @@ fn the_window_edge_brings_the_bar_out_over_the_layers_panel() {
     let mut u = ui(true);
     let before = canvas(&u);
     let left_panel = before.0;
-    assert!(control(&mut u, Role::Tab, "Assets").is_none(), "hidden");
+    assert!(control(&mut u, Role::Tab, RESOURCE_TAB).is_none(), "hidden");
     // Pressed (a layer row dragged to the edge): it stays away.
     u.button(pos2(left_panel - 40.0, 400.0), true);
     u.frame(vec![Event::PointerMoved(pos2(1.0, 400.0))]);
@@ -114,7 +115,7 @@ fn the_window_edge_brings_the_bar_out_over_the_layers_panel() {
     point(&mut u, pos2(1.0, 400.0));
     assert!(out(&u));
     assert_eq!(canvas(&u), before, "over the panels, not pushing them");
-    let assets = control(&mut u, Role::Tab, "Assets").expect("the bar's Assets tab shows");
+    let assets = control(&mut u, Role::Tab, RESOURCE_TAB).expect("the bar's Assets tab shows");
     assert!(assets.x < layers::RAIL_WIDTH, "at the window's edge: {assets:?}");
     // Its controls work, and it stays while the pointer is on it.
     click(&mut u, assets);
@@ -123,7 +124,7 @@ fn the_window_edge_brings_the_bar_out_over_the_layers_panel() {
     // Off the bar (over the layers panel) it goes.
     point(&mut u, pos2(layers::RAIL_WIDTH + 20.0, 400.0));
     assert!(!out(&u));
-    assert!(control(&mut u, Role::Tab, "Assets").is_none());
+    assert!(control(&mut u, Role::Tab, RESOURCE_TAB).is_none());
     // The pointer leaving the window at the edge takes it too.
     point(&mut u, pos2(1.0, 400.0));
     assert!(out(&u));
@@ -138,7 +139,7 @@ fn a_mirrored_window_brings_it_out_at_the_right_edge() {
     assert!(!out(&u), "the left edge is the Design panel's");
     point(&mut u, pos2(WINDOW_W - 1.0, 400.0));
     assert!(out(&u));
-    let assets = control(&mut u, Role::Tab, "Assets").expect("the bar's Assets tab shows");
+    let assets = control(&mut u, Role::Tab, RESOURCE_TAB).expect("the bar's Assets tab shows");
     assert!(assets.x > WINDOW_W - layers::RAIL_WIDTH, "at the right edge: {assets:?}");
 }
 

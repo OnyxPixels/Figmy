@@ -170,6 +170,7 @@ fn pattern(cx: &mut Ctx, pat: &usvg::Pattern, t: Target) -> Option<Paint> {
         tile_transform: figcraft_color::IDENTITY6,
         filters: Default::default(),
         rendition: None,
+        pixel_layers: None,
         video: Default::default(),
         alt: String::new(),
     };

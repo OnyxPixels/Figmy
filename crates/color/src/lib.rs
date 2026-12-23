@@ -604,6 +604,65 @@ pub struct ImageRendition {
     pub image: String,
 }
 
+/// Global corrections on the visible composite, stored separately from source pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PixelAdjustments {
+    pub disabled: bool,
+    pub exposure: i16,
+    pub contrast: i16,
+    pub highlights: i16,
+    pub shadows: i16,
+    pub temperature: i16,
+    pub saturation: i16,
+    pub vibrance: i16,
+    pub sharpness: i16,
+    pub blur: i16,
+    pub grain: i16,
+    /// Offsets at 0, 25, 50, 75 and 100 percent for master, red, green and blue.
+    pub curves: [[i16; 5]; 4],
+    /// Input black, midtone gamma offset and white clipping amount.
+    pub levels: [i16; 3],
+    /// Hue, saturation and lightness deltas for six overlapping hue bands.
+    pub hsl: [[i16; 3]; 6],
+    pub balance: [i16; 3],
+    pub monochrome: bool,
+    pub vignette: i16,
+}
+
+/// Per-fill editing sources. The normal image remains the rendered composite.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PixelLayers {
+    #[serde(default)]
+    pub adjustments: PixelAdjustments,
+    pub composite: String,
+    pub active: usize,
+    pub layers: Vec<PixelLayer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PixelLayer {
+    #[serde(default)]
+    pub corrections: PixelAdjustments,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction_mask: Option<String>,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default = "full_layer_opacity")]
+    pub opacity: u8,
+    #[serde(default)]
+    pub blend: BlendMode,
+    pub image: String,
+    pub name: String,
+    pub visible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<String>,
+}
+
+fn full_layer_opacity() -> u8 {
+    255
+}
+
 /// An image paint: the image is referenced by its content hash in the document's image store.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImagePaint {
@@ -629,6 +688,8 @@ pub struct ImagePaint {
     /// Optional source-rendered pixels. An edit to a filter uses the original until these settings are restored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rendition: Option<Box<ImageRendition>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_layers: Option<Box<PixelLayers>>,
     /// How a video fill plays in a presented prototype (still images ignore it).
     #[serde(default, skip_serializing_if = "VideoPlayback::is_default")]
     pub video: VideoPlayback,
@@ -684,7 +745,10 @@ impl Playhead {
 impl ImagePaint {
     /// Source and derived assets travel together, including after an edit to the sliders.
     pub fn assets(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.image.as_str()).chain(self.rendition.iter().map(|r| r.image.as_str()))
+        let layers = self.pixel_layers.iter().filter(|s| s.composite == self.image).flat_map(|s| &s.layers);
+        std::iter::once(self.image.as_str())
+            .chain(self.rendition.iter().map(|r| r.image.as_str()))
+            .chain(layers.flat_map(|l| std::iter::once(l.image.as_str()).chain(l.mask.as_deref()).chain(l.correction_mask.as_deref())))
     }
 
     /// Size of the image after its 90° rotation.
@@ -969,6 +1033,7 @@ impl Paint {
                 tile_transform: IDENTITY6,
                 filters: ImageFilters::default(),
                 rendition: None,
+                pixel_layers: None,
                 video: VideoPlayback::default(),
                 alt: String::new(),
             }),

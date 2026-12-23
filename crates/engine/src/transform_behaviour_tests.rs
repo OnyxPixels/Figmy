@@ -830,7 +830,7 @@ fn constrain_proportions_keeps_the_other_side_in_ratio() {
 #[test]
 fn a_press_anywhere_on_a_corner_handle_resizes() {
     // The canvas draws each corner handle as an 8 px square centred on the corner, and the
-    // corner-radius handle sits 10 px in along the diagonal: a press on the square's inner half
+    // corner-radius handle sits further in along the diagonal: a press on the square's inner half
     // resizes (both sides, in ratio with the link on), it doesn't pick the radius handle.
     let radii = |s: &Session, r: NodeId| s.doc().unwrap().node(r).unwrap().corners.radii;
     for lock in [false, true] {

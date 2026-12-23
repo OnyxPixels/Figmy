@@ -142,6 +142,7 @@ fn crop_defaults_to_fill_and_roundtrips() {
         tile_transform: IDENTITY6,
         filters: ImageFilters::default(),
         rendition: None,
+        pixel_layers: None,
         video: Default::default(),
         alt: String::new(),
     };
@@ -320,6 +321,7 @@ fn a_quarter_turned_crop_folds_into_the_images_rotation() {
         tile_transform: IDENTITY6,
         filters: ImageFilters::default(),
         rendition: None,
+        pixel_layers: None,
         video: Default::default(),
         alt: String::new(),
     };
@@ -350,6 +352,7 @@ fn a_turned_and_mirrored_crop_is_kept_and_stays_mirrored() {
         tile_transform: IDENTITY6,
         filters: ImageFilters::default(),
         rendition: None,
+        pixel_layers: None,
         video: Default::default(),
         alt: String::new(),
     };

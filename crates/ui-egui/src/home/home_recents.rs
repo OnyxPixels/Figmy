@@ -24,7 +24,7 @@ use crate::theme::{Tokens, regular, semibold};
 use crate::widgets;
 
 /// The gap between cards, across and down.
-pub const GAP: f32 = 32.0;
+pub const GAP: f32 = if cfg!(target_os = "macos") { 20. } else { 32. };
 /// The narrowest and widest a card gets (columns come and go to keep cards within these).
 pub const CARD_MIN: f32 = 260.0;
 pub const CARD_MAX: f32 = 360.0;
@@ -357,6 +357,8 @@ pub struct Recents {
     loader: Option<Loader>,
     /// The selected file (a click, the arrow keys, a right-click).
     pub selected: Option<String>,
+    #[cfg(target_os = "macos")]
+    preview_path: Option<String>,
     /// The pass the recent files were last drawn in: coming back to them reads the dates again.
     drawn: u64,
     /// When the dates were last read again while in view, and whether the window had the focus:
@@ -655,6 +657,65 @@ pub(crate) struct Menu<'a> {
     pub library: bool,
 }
 
+/// Reuse the background loader. Never open a document just to show a preview.
+#[cfg(target_os = "macos")]
+fn preview_recent(ui: &Ui, state: &mut Recents, files: &[Shown], time: f64) -> Option<Action> {
+    let space = ui.input(|i| {
+        !i.modifiers.any() && i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Space, pressed: true, repeat: false, .. }))
+    });
+    if state.preview_path.is_none() && space {
+        state.preview_path = files.iter().find(|f| ui.memory(|m| m.has_focus(card_id(&f.path)))).map(|f| f.path.clone());
+    } else if space && let Some(path) = state.preview_path.take() {
+        ui.memory_mut(|m| m.request_focus(card_id(&path)));
+        return None;
+    }
+    let path = state.preview_path.as_ref()?;
+    let Some(file) = files.iter().find(|f| f.path == *path) else {
+        state.preview_path = None;
+        return None;
+    };
+    let missing = file.stat.is_some_and(|s| !s.exists);
+    let mut action = None;
+    let mut close = false;
+    let modal = egui::Modal::new(Id::unique("recent-preview")).show(ui.ctx(), |ui| {
+        let size = ui.ctx().content_rect().size() * 0.72;
+        ui.set_width(size.x.min(720.));
+        ui.heading(&file.name);
+        ui.add_space(8.);
+        if missing {
+            ui.label(tr("File not found"));
+        } else {
+            match state.picture(&file.path, true, time) {
+                Some((page, Some(texture), _)) => {
+                    let tex = texture.size_vec2();
+                    let fit = (ui.available_width() / tex.x).min(size.y / tex.y);
+                    ui.vertical_centered(|ui| {
+                        ui.add(egui::Image::new((texture.id(), tex * fit)).alt_text(&file.name).bg_fill(page.unwrap_or(Color32::TRANSPARENT)));
+                    });
+                }
+                Some(_) => {
+                    ui.label(tr("No preview available"));
+                }
+                None => {
+                    ui.spinner();
+                }
+            }
+        }
+        ui.add_space(8.);
+        ui.horizontal(|ui| {
+            close = ui.button(tr("Close")).clicked();
+            if !missing && ui.button(tr("Open")).clicked() {
+                action = Some(Action::Open(file.path.clone()));
+            }
+        });
+    });
+    if close || modal.should_close() || action.is_some() {
+        state.preview_path = None;
+        ui.memory_mut(|m| m.request_focus(card_id(&file.path)));
+    }
+    action
+}
+
 /// The Recent files heading, its toolbar and the files as cards or a table. With a `query` (lower
 /// case, from the Home search) only the files not open whose path has it, from every recent file;
 /// nothing at all when none has it. How many files are shown.
@@ -677,7 +738,16 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize 
         }
     }
     let with_created = files.iter().any(|f| f.stat.is_some_and(|s| s.created.is_some()));
-    let (mut action, _) = toolbar(ui, t, tr("Recent files"), view, sort, with_created);
+    // Disconnected storage should not fill the page with blank thumbnail cards.
+    let unavailable = cfg!(target_os = "macos") && !files.is_empty() && files.iter().all(|f| f.stat.is_some_and(|s| !s.exists));
+    let mut action = if unavailable {
+        crate::home::subheading(ui, t, tr("Recent files"));
+        ui.add(egui::Label::new(tr("Files unavailable. Reconnect the drive or use Open file to find a moved file.")).wrap());
+        None
+    } else {
+        toolbar(ui, t, tr("Recent files"), view, sort, with_created).0
+    };
+    let view = if unavailable { View::List } else { view };
     ui.add_space(16.0);
     let menu = Menu { projects: &app.session.projects, library: false };
     let chosen = match view {
@@ -685,6 +755,10 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize 
         View::List => list(ui, t, state, &files, now, sort, with_created, &menu),
     };
     action = action.or(chosen);
+    #[cfg(target_os = "macos")]
+    if action.is_none() {
+        action = preview_recent(ui, state, &files, time);
+    }
     if let Some(action) = action {
         apply(app, action, SECTION);
     }
@@ -731,7 +805,8 @@ pub(crate) fn toolbar(ui: &mut Ui, t: &Tokens, title: &str, view: View, sort: So
     ui.add_space(28.0);
     let width = ui.available_width();
     let (row, _) = ui.allocate_exact_size(vec2(width, widgets::FIELD_H), Sense::hover());
-    ui.painter().text(pos2(row.min.x, row.center().y), Align2::LEFT_CENTER, title, semibold(12.0), t.text_secondary);
+    let (font, ink) = if cfg!(target_os = "macos") && width > 400. { (semibold(17.), t.text) } else { (semibold(12.), t.text_secondary) };
+    ui.painter().text(pos2(row.min.x, row.center().y), Align2::LEFT_CENTER, title, font, ink);
     let toggle = Rect::from_min_size(pos2(row.max.x - 56.0, row.min.y), vec2(56.0, widgets::FIELD_H));
     ui.scope_builder(egui::UiBuilder::new().max_rect(toggle), |ui| {
         let active = Some(if view == View::Grid { 0 } else { 1 });

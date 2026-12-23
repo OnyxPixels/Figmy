@@ -9,8 +9,11 @@
 /// prompt shows both, and an AppImage's menu entry gets the icon.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
+    #[cfg(target_os = "macos")]
+    icon_png: Some(include_bytes!("../../../packaging/macos/figmy/figcraft-128.png")),
+    #[cfg(not(target_os = "macos"))]
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.figcraft.png")),
-    accent: Some([0x02, 0xda, 0x96]),
+    accent: if cfg!(target_os = "macos") { None } else { Some([0x02, 0xda, 0x96]) },
     ..craft_update::suite::FIGCRAFT
 };
 
@@ -41,8 +44,12 @@ pub mod motion;
 pub mod notices;
 mod packed;
 pub mod pending_open;
+#[cfg(target_os = "macos")]
+mod photo;
 pub mod popover;
 pub mod present;
+#[cfg(target_os = "macos")]
+mod quick_bar;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod rename_layers;
 pub mod restore;
@@ -1287,6 +1294,8 @@ pub struct FigApp {
     pub(crate) capture: control::CaptureState,
     /// [`Self::background_tick`] ran for this pass (so [`Self::ui`] does not repeat it).
     logic_ticked: bool,
+    #[cfg(target_os = "macos")]
+    photo: Option<photo::Editor>,
     /// The last frame whose UI setup ran (multi-pass frames set up once).
     ui_frame_stamp: Option<(egui::ViewportId, u64)>,
     /// IME owner/generation/change-cause state for the on-canvas text editor, per viewport.

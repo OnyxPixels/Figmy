@@ -80,6 +80,8 @@ impl FigApp {
             clock: FrameClock::default(),
             capture: crate::control::CaptureState::default(),
             logic_ticked: false,
+            #[cfg(target_os = "macos")]
+            photo: None,
             ui_frame_stamp: None,
             ime: egui::ime_context::ImeContextTracker::new(),
             updates_rt: updates_ui::Runtime::default(),
@@ -165,7 +167,12 @@ impl FigApp {
         // New files take the theme's page colour (existing pages keep theirs).
         self.session.set_ui_dark(dark);
         let tokens = if dark { theme::Tokens::dark() } else { theme::Tokens::light() };
-        theme::apply_with(ctx, tokens.with_accent(theme::accent_color(&self.session.prefs.accent)), self.reduce_motion());
+        let accent = theme::accent_color(&self.session.prefs.accent);
+        #[cfg(target_os = "macos")]
+        let accent = if self.session.prefs.accent.is_empty() { theme::system_accent() } else { accent };
+        theme::apply_with(ctx, tokens.with_accent(accent), self.reduce_motion());
+        #[cfg(target_os = "macos")]
+        theme::set_density(ctx, self.session.prefs.ui_density);
         if self.worker.is_none() {
             self.worker = Some(render_worker::Worker::new(ctx.clone()));
         }
@@ -258,6 +265,13 @@ impl FigApp {
         let (files, prefs) = (self.session.docs.len(), self.session.prefs.clone());
         // The Comments panel says again which row the pointer is over, if it shows at all.
         self.ui.comments.panel_hover = None;
+        #[cfg(target_os = "macos")]
+        if self.photo.is_some() {
+            crate::photo::show(self, ui);
+        } else {
+            self.frame(ui);
+        }
+        #[cfg(not(target_os = "macos"))]
         self.frame(ui);
         crate::board_mention::forget_closed(self);
         windows::quit_key(&ctx);
@@ -299,6 +313,20 @@ impl FigApp {
         motion::begin_frame(self);
         self.frame_body(ui);
         motion::end_frame(self);
+    }
+
+    fn minimized_controls(&mut self, ctx: &egui::Context, top: f32, ruler: f32, right_minimized: bool) {
+        let mirrored = self.ui.mirrored;
+        #[cfg(not(target_os = "macos"))]
+        let _ = right_minimized;
+        // Where the navigation bar was: on the right in a mirrored window.
+        let x = if mirrored { ctx.content_rect().max.x - 40.0 } else { ctx.content_rect().min.x + ruler + 8.0 };
+        self.expand_button(ctx, egui::pos2(x, top + ruler + 8.0));
+        #[cfg(target_os = "macos")]
+        if right_minimized && self.session.doc().is_ok_and(|d| !figcraft_engine::board::is_board(d)) {
+            let x = if mirrored { ctx.content_rect().min.x + ruler + 12.0 } else { ctx.content_rect().max.x - 12.0 };
+            crate::right::compact_bar(self, ctx, egui::pos2(x, top + ruler + 12.0), mirrored);
+        }
     }
 
     fn frame_body(&mut self, ui: &mut egui::Ui) {
@@ -509,6 +537,7 @@ impl FigApp {
                     let label = match self.ui.left_tab {
                         _ if self.ui.versions.open => i18n::tr("Version history"),
                         LeftTab::File => i18n::tr("Layers"),
+                        LeftTab::Assets if cfg!(target_os = "macos") => i18n::tr("Resources"),
                         LeftTab::Assets => i18n::tr("Assets"),
                         LeftTab::Plugins => i18n::tr("Plugins"),
                         LeftTab::Agent => i18n::tr("Agent"),
@@ -564,6 +593,8 @@ impl FigApp {
                     ui.set_clip_rect(ctx.content_rect());
                     a11y::container(ui, egui::accesskit::Role::Toolbar, i18n::tr("Tools"));
                     toolbar::show(self, ui, pill);
+                    #[cfg(target_os = "macos")]
+                    crate::quick_bar::show(self, &ctx, rect, pill, narrow, minimized);
                 });
             }
         });
@@ -573,9 +604,7 @@ impl FigApp {
             let x = if at_right { ctx.content_rect().max.x - strip } else { ctx.content_rect().min.x } + ruler + 4.0;
             self.mobile_buttons(&ctx, egui::pos2(x, rows.min + ruler + 8.0));
         } else if minimized {
-            // Where the navigation bar was: on the right in a mirrored window.
-            let x = if mirrored { ctx.content_rect().max.x - 40.0 } else { ctx.content_rect().min.x + ruler + 8.0 };
-            self.expand_button(&ctx, egui::pos2(x, rows.min + ruler + 8.0));
+            self.minimized_controls(&ctx, rows.min, ruler, right_minimized);
         }
         // The panels' edges, over the canvas and the panels (drawn after them: they take the press),
         // stopping above the toolbar where it reaches across one.

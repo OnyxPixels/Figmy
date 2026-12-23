@@ -628,6 +628,10 @@ fn main() -> eframe::Result {
     fig.ui.title_bar = title_bar_for(&frame);
     fig.ui.captions = captions_for(&frame);
     viewport = window_chrome(viewport, fig.ui.title_bar);
+    #[cfg(target_os = "macos")]
+    if !figcraft_ui_egui::channel::is_nightly() {
+        viewport = viewport.with_title("Figmy");
+    }
     let custom_titlebar = fig.ui.title_bar == figcraft_ui_egui::TitleBar::Custom;
     if let Some(icon) = icon {
         viewport = viewport.with_icon(icon);

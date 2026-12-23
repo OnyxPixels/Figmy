@@ -631,6 +631,17 @@ pub fn specs() -> Vec<CommandSpec> {
             false,
             |s, p| pref(s, p, |x| &mut x.wheel_steps_fields)
         ),
+        spec!("pref.uiDensity", "Interface density", "{density? (compact|comfortable|spacious)}", false, |s, p| {
+            if let Some(value) = get(p, "density") {
+                s.prefs.ui_density = match value.as_str() {
+                    Some("compact") => -1,
+                    Some("comfortable") => 0,
+                    Some("spacious") => 1,
+                    _ => return Err(bad("pref.uiDensity", "expected compact, comfortable or spacious")),
+                };
+            }
+            Ok(json!({"density": match s.prefs.ui_density.signum() { -1 => "compact", 0 => "comfortable", _ => "spacious" }}))
+        }),
         spec!("pref.reduceMotion", "Reduce motion", "{on?}", false, |s, p| pref(s, p, |x| &mut x.reduce_motion)),
         spec!(
             "pref.uiScale",

@@ -366,7 +366,7 @@ pub fn handle_at(doc: &Document, sel: &[NodeId], p: Point, zoom: f64) -> Option<
 const CORNER_SQUARE_PX: f64 = 4.0;
 
 /// Whether `p` is on a corner square of the selection's handle box as drawn: there the corner
-/// resizes, although a corner-radius handle 10 px in reaches that far too.
+/// resizes, even when the corner-radius hit area overlaps the square.
 pub(super) fn on_corner_square(doc: &Document, sel: &[NodeId], p: Point, zoom: f64) -> bool {
     let reach = CORNER_SQUARE_PX / zoom.max(1e-6);
     matches!(handle_at(doc, sel, p, zoom), Some(Handle::Corner(_)))

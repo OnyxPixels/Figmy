@@ -158,31 +158,7 @@ pub(crate) fn share_button(app: &mut FigApp, ui: &mut Ui, at: Rect) {
     crate::live::share_popover(app, &resp);
 }
 
-/// Draw the right panel: people, present and share controls, Design/Prototype tabs and zoom
-/// menu, then route the scroll area to comments, frame presets, design, prototype or inspect.
-pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
-    let t = Tokens::get(ui.ctx());
-    // Motion mode replaces the right panel with the animation inspector.
-    if app.ui.motion_open {
-        crate::motion::inspector::panel(app, ui, ui.max_rect(), &t);
-        return;
-    }
-    // The panel's edge, drawn here: the frame has no stroke (a stroke counts as margin and would
-    // take 1 pt off each side of the panel (240 pt by default)).
-    let edge = ui.max_rect();
-    app.ui.right_panel_rect = Some(edge);
-    // On the side facing the canvas (its right in a mirrored window).
-    let x = if app.ui.mirrored { edge.max.x } else { edge.min.x };
-    ui.painter().vline(x, edge.y_range(), Stroke::new(1.0, t.border));
-    let w = ui.available_width();
-    // Top bar: people (you and the others in a live session), present, share.
-    let (top, _) = ui.allocate_exact_size(vec2(w, 48.0), Sense::hover());
-    // As wide as its label needs (longer in some languages).
-    let sw = share_width(ui);
-    let share = Rect::from_min_size(pos2(top.max.x - 14.0 - sw, top.center().y - 16.0), vec2(sw, 32.0));
-    share_button(app, ui, share);
-    // Play presents; its chevron opens the play menu (present, or preview in a pane).
-    let play = Rect::from_min_size(pos2(share.min.x - 50.0, top.center().y - 14.0), vec2(42.0, 28.0));
+fn play_button(app: &mut FigApp, ui: &mut Ui, play: Rect, t: &Tokens) {
     let (tri_r, chev_r) =
         (Rect::from_min_max(play.min, pos2(play.max.x - 16.0, play.max.y)), Rect::from_min_max(pos2(play.max.x - 16.0, play.min.y), play.max));
     let present_keys = crate::toolbar::pretty_shortcut(crate::shortcuts::shortcut("proto.present").unwrap_or(""));
@@ -193,9 +169,11 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     }
     let tri = Rect::from_center_size(play.center() - vec2(7.0, 0.0), vec2(16.0, 16.0));
     let c = tri.center();
+    #[cfg(target_os = "macos")]
+    icons::paint(ui.painter(), Rect::from_center_size(c, vec2(24., 24.)), Icon::Play, t.icon);
+    #[cfg(not(target_os = "macos"))]
     ui.painter().add(egui::Shape::closed_line(vec![c + vec2(-5.0, -7.0), c + vec2(7.0, 0.0), c + vec2(-5.0, 7.0)], Stroke::new(1.4, t.icon)));
     icons::paint(ui.painter(), Rect::from_center_size(play.center() + vec2(12.0, 0.0), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
-    crate::live::people_bar(app, ui, Rect::from_min_max(pos2(top.min.x + 12.0, top.min.y), pos2(play.min.x - 6.0, top.max.y)));
     if presp.clicked() {
         app.run("proto.present", json!({}));
     }
@@ -210,31 +188,10 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
             ui.close();
         }
     });
-    // Tabs row.
-    let (tabs, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
-    ui.painter().line_segment([tabs.left_top(), tabs.right_top()], Stroke::new(1.0, t.border));
-    let mut x = tabs.min.x + 8.0;
-    for (tab, label) in [(RightTab::Design, tr("Design")), (RightTab::Prototype, tr("Prototype"))] {
-        let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), t.text);
-        let r = Rect::from_min_size(pos2(x, tabs.center().y - 12.0), vec2(galley.size().x + 16.0, 24.0));
-        let resp = ui.interact(r, ui.scope_id().with(("rtab", label)), Sense::click());
-        let active = app.ui.right_tab == tab;
-        a11y::tab(&resp, label, active);
-        if active {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
-        }
-        ui.painter().galley(pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0), galley, if active { t.text } else { t.text_secondary });
-        if resp.clicked() {
-            if app.ui.right_tab != tab {
-                crate::proto_panel::open_editor(ui.ctx(), None);
-            }
-            app.ui.right_tab = tab;
-        }
-        x = r.max.x + 2.0;
-    }
-    // Zoom menu.
+}
+
+fn zoom_menu(app: &mut FigApp, ui: &mut Ui, zr: Rect, t: &Tokens) {
     let zoom = app.session.ds().map(|d| d.view.zoom).unwrap_or(1.0);
-    let zr = Rect::from_min_size(pos2(tabs.max.x - 64.0, tabs.center().y - 12.0), vec2(56.0, 24.0));
     let zresp = ui.interact(zr, ui.scope_id().with("zoommenu"), Sense::click());
     // The value is only spelled out while a screen reader reads the tree.
     let value = if a11y::active(&zresp.ctx) { format!("{}%", (zoom * 100.0).round()) } else { String::new() };
@@ -282,6 +239,93 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
             }
         }
     });
+}
+
+/// The same controls remain available while the Design panel is collapsed.
+#[cfg(target_os = "macos")]
+pub(crate) fn compact_bar(app: &mut FigApp, ctx: &egui::Context, at: Pos2, mirrored: bool) {
+    let t = Tokens::get(ctx);
+    let peers = app.session.live().peers.len().min(3);
+    let people_w = crate::live::people_width(app, ctx, peers);
+    egui::Area::new(Id::unique("compact-design-controls"))
+        .order(egui::Order::Middle)
+        .pivot(if mirrored { Align2::LEFT_TOP } else { Align2::RIGHT_TOP })
+        .fixed_pos(at)
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(crate::theme::floating_fill(&t))
+                .stroke(Stroke::new(1., t.border))
+                .corner_radius(14)
+                .inner_margin(8)
+                .shadow(egui::epaint::Shadow { offset: [0, 2], blur: 10, spread: 0, color: t.shadow })
+                .show(ui, |ui| {
+                    a11y::container(ui, egui::accesskit::Role::Toolbar, tr("Design controls"));
+                    let sw = share_width(ui);
+                    let (row, _) = ui.allocate_exact_size(vec2(people_w + 8. + 60. + 8. + 42. + 8. + sw, 32.), Sense::hover());
+                    let people = Rect::from_min_size(row.min, vec2(people_w, 32.));
+                    let zoom = Rect::from_min_size(people.right_top() + vec2(8., 0.), vec2(60., 32.));
+                    let play = Rect::from_min_size(zoom.right_top() + vec2(8., 0.), vec2(42., 32.));
+                    let share = Rect::from_min_size(play.right_top() + vec2(8., 0.), vec2(sw, 32.));
+                    crate::live::people_bar(app, ui, people);
+                    zoom_menu(app, ui, zoom, &t);
+                    play_button(app, ui, play, &t);
+                    share_button(app, ui, share);
+                });
+        });
+}
+
+/// Draw the right panel: people, present and share controls, Design/Prototype tabs and zoom
+/// menu, then route the scroll area to comments, frame presets, design, prototype or inspect.
+pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+    let t = Tokens::get(ui.ctx());
+    // Motion mode replaces the right panel with the animation inspector.
+    if app.ui.motion_open {
+        crate::motion::inspector::panel(app, ui, ui.max_rect(), &t);
+        return;
+    }
+    // The panel's edge, drawn here: the frame has no stroke (a stroke counts as margin and would
+    // take 1 pt off each side of the panel (240 pt by default)).
+    let edge = ui.max_rect();
+    app.ui.right_panel_rect = Some(edge);
+    // On the side facing the canvas (its right in a mirrored window).
+    let x = if app.ui.mirrored { edge.max.x } else { edge.min.x };
+    ui.painter().vline(x, edge.y_range(), Stroke::new(1.0, t.border));
+    let w = ui.available_width();
+    // Top bar: people (you and the others in a live session), present, share.
+    let (top, _) = ui.allocate_exact_size(vec2(w, 48.0), Sense::hover());
+    // As wide as its label needs (longer in some languages).
+    let sw = share_width(ui);
+    let share = Rect::from_min_size(pos2(top.max.x - 14.0 - sw, top.center().y - 16.0), vec2(sw, 32.0));
+    share_button(app, ui, share);
+    // Play presents; its chevron opens the play menu (present, or preview in a pane).
+    let play = Rect::from_min_size(pos2(share.min.x - 50.0, top.center().y - 14.0), vec2(42.0, 28.0));
+    crate::live::people_bar(app, ui, Rect::from_min_max(pos2(top.min.x + 12.0, top.min.y), pos2(play.min.x - 6.0, top.max.y)));
+    play_button(app, ui, play, &t);
+    // Tabs row.
+    let (tabs, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+    ui.painter().line_segment([tabs.left_top(), tabs.right_top()], Stroke::new(1.0, t.border));
+    let mut x = tabs.min.x + 8.0;
+    for (tab, label) in [(RightTab::Design, tr("Design")), (RightTab::Prototype, tr("Prototype"))] {
+        let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), t.text);
+        let r = Rect::from_min_size(pos2(x, tabs.center().y - 12.0), vec2(galley.size().x + 16.0, 24.0));
+        let resp = ui.interact(r, ui.scope_id().with(("rtab", label)), Sense::click());
+        let active = app.ui.right_tab == tab;
+        a11y::tab(&resp, label, active);
+        if active {
+            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+        }
+        ui.painter().galley(pos2(r.min.x + 8.0, r.center().y - galley.size().y / 2.0), galley, if active { t.text } else { t.text_secondary });
+        if resp.clicked() {
+            if app.ui.right_tab != tab {
+                crate::proto_panel::open_editor(ui.ctx(), None);
+            }
+            app.ui.right_tab = tab;
+        }
+        x = r.max.x + 2.0;
+    }
+    // Zoom menu.
+    let zr = Rect::from_min_size(pos2(tabs.max.x - 64.0, tabs.center().y - 12.0), vec2(56.0, 24.0));
+    zoom_menu(app, ui, zr, &t);
     ui.painter().line_segment([tabs.left_bottom(), tabs.right_bottom()], Stroke::new(1.0, t.border));
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
@@ -395,6 +439,13 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
     crate::export_panel::section(app, ui, &shown, &sel);
 }
 
+// A 32 pt row already leaves 4 pt below a 24 pt field. Match the panel's 16 pt inset.
+fn page_control_separator(ui: &mut Ui) {
+    #[cfg(target_os = "macos")]
+    ui.add_space(12.0);
+    widgets::separator(ui);
+}
+
 /// Draw the page section: background and colour profile, local variables/styles, and the
 /// page export section.
 fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
@@ -457,9 +508,9 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             }
         }
     }
-    widgets::separator(ui);
+    page_control_separator(ui);
     if page_variable_modes(app, ui, doc, page) {
-        widgets::separator(ui);
+        page_control_separator(ui);
     }
     widgets::section_header(ui, tr("Color profile"), &[], false);
     row(ui, 32.0, |ui| {
@@ -475,7 +526,7 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             }
         });
     });
-    widgets::separator(ui);
+    page_control_separator(ui);
     // Local variables & styles.
     let vars = doc.variables.variables.iter().filter(|v| !figcraft_engine::library::is_remote_variable(doc, &v.id)).count();
     widgets::section_header(ui, tr("Local variables"), &[], vars == 0);
@@ -487,17 +538,22 @@ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
             app.ui.variables.get_or_insert_with(Default::default);
         }
     });
-    widgets::separator(ui);
-    widgets::section_header(ui, tr("Local styles"), &[], figcraft_engine::library::local_styles(doc).next().is_none());
+    page_control_separator(ui);
+    let empty = figcraft_engine::library::local_styles(doc).next().is_none();
+    widgets::section_header(ui, tr("Local styles"), &[], empty);
     crate::style_picker::local_styles(app, ui, doc);
-    widgets::separator(ui);
+    if empty {
+        widgets::separator(ui);
+    } else {
+        page_control_separator(ui);
+    }
     widgets::section_header(ui, tr("Check designs"), &[], false);
     row(ui, 32.0, |ui| {
         if widgets::button(ui, tr("Find hard-coded values"), false, true).clicked() {
             crate::check_designs::open(app);
         }
     });
-    widgets::separator(ui);
+    page_control_separator(ui);
     crate::export_panel::page_section(app, ui, doc, page);
 }
 

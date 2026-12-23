@@ -947,7 +947,21 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                         continue;
                     }
                     let sc = crate::shortcuts::shortcut(id).unwrap_or("");
-                    if item(ui, label, sc, available(id), false, &t) {
+                    let enabled = available(id);
+                    #[cfg(target_os = "macos")]
+                    let top = ui.cursor().min;
+                    let clicked = item(ui, label, sc, enabled, false, &t);
+                    #[cfg(target_os = "macos")]
+                    if let Some(icon) = context_icon(id) {
+                        let center = egui::pos2(top.x + 13., (top.y + ui.min_rect().bottom()) * 0.5);
+                        crate::icons::paint(
+                            ui.painter(),
+                            egui::Rect::from_center_size(center, egui::Vec2::splat(15.)),
+                            icon,
+                            if enabled { t.menu_text } else { t.menu_dim },
+                        );
+                    }
+                    if clicked {
                         if *id == "edit.paste" {
                             let p = app.to_page(pos);
                             paste(app, None, Some((p.x, p.y)));
@@ -974,6 +988,37 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
     if app.ui.match_preview != previewed {
         ctx.request_repaint();
     }
+}
+
+#[cfg(target_os = "macos")]
+fn context_icon(id: &str) -> Option<crate::icons::Icon> {
+    use crate::icons::Icon;
+    Some(match id {
+        "edit.copy" => Icon::Layers,
+        "edit.paste" => Icon::Page,
+        "edit.pasteReplace" => Icon::Swap,
+        "object.group" => Icon::Group,
+        "object.frameSelection" => Icon::Frame,
+        "object.wrapInSection" => Icon::Section,
+        "vector.flatten" => Icon::Vector,
+        "vector.outlineStroke" => Icon::StrokeIcon,
+        "vector.split" => Icon::Cut,
+        "object.mask" => Icon::Mask,
+        "layout.add" => Icon::AutoLayout,
+        "component.create" => Icon::Component,
+        "component.detach" => Icon::LinkOff,
+        "object.toggleVisible" => Icon::Eye,
+        "object.toggleLock" => Icon::Lock,
+        "object.unlockAll" => Icon::Unlock,
+        "object.flipH" => Icon::FlipH,
+        "object.flipV" => Icon::FlipV,
+        "edit.delete" => Icon::Close,
+        "view.zoomFit" => Icon::FitContents,
+        "view.pixelGrid" => Icon::Grid,
+        "view.rulers" => Icon::Measure,
+        "view.toggleUi" => Icon::Panels,
+        _ => return None,
+    })
 }
 
 /// The context menu's Copy as submenu: its key in the tree, and the marker row in the entries.

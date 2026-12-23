@@ -293,7 +293,7 @@ fn main_width(groups: &[Group], board: bool) -> f32 {
     let tools: f32 = groups.iter().map(|g| TOOL_CELL + if g.has_flyout() { FLYOUT_GAP + FLYOUT_W } else { 0.0 }).sum();
     // The end, and the gaps that aren't a group's own: after Actions (and between a board's two
     // buttons, which the end counts as one item).
-    let (end, gaps) = if board { (2.0 * TOOL_CELL, 2.0) } else { (5.0 * TOOL_CELL, 1.0) };
+    let (end, gaps) = if board { (2.0 * TOOL_CELL, 2.0) } else { (if cfg!(target_os = "macos") { 6.0 } else { 5.0 } * TOOL_CELL, 1.0) };
     PAD * 2.0 + tools + (groups.len() as f32 + gaps) * GAP + TOOL_CELL + end
 }
 
@@ -462,9 +462,9 @@ fn actions_button(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, row: Row, t: &
     // The Actions button reads on while its panel is open; clicking it again closes it.
     let open = app.ui.palette.is_some();
     if open {
-        crate::theme::accent_box(ui.painter(), t, r, CornerRadius::same(5), t.accent);
+        crate::theme::accent_box(ui.painter(), t, r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.accent);
     } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.hover);
     }
     icons::paint(ui.painter(), glyph_rect(r), Icon::Actions, if open { t.accent_on } else { t.icon });
     if resp.clicked() {
@@ -478,6 +478,8 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, row: Row, t: &T
     let modes = [
         (Icon::Pencil, tr("Draw")),
         (Icon::Frame, tr("Design")),
+        #[cfg(target_os = "macos")]
+        (Icon::Adjust, tr("Edit")),
         (Icon::Prototype, tr("Prototype")),
         (Icon::Timer, tr("Animation")),
         (Icon::Code, tr("Inspect")),
@@ -494,16 +496,43 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, row: Row, t: &T
         }
     };
     let seg = Rect::from_min_size(pos2(x, cy - TOOL_CELL / 2.0), vec2(modes.len() as f32 * TOOL_CELL, TOOL_CELL));
-    ui.painter().rect_filled(row.place(seg), CornerRadius::same(5), t.field);
+    ui.painter().rect_filled(row.place(seg), CornerRadius::same(crate::theme::CONTROL_RADIUS), t.field);
     for (i, (icon, tip)) in modes.iter().enumerate() {
         let r = row.place(Rect::from_min_size(pos2(seg.min.x + i as f32 * TOOL_CELL, seg.min.y), vec2(TOOL_CELL, TOOL_CELL)));
+        #[cfg(target_os = "macos")]
+        if i == 2 {
+            let enabled = crate::photo::available(app);
+            let resp = ui.interact(r, ui.scope_id().with("image-edit"), if enabled { Sense::click() } else { Sense::hover() });
+            a11y::toggle(&resp, tip, false);
+            let highlight = enabled && (resp.hovered() || resp.has_focus());
+            let alpha = if app.reduce_motion() { u8::from(highlight) as f32 } else { ui.ctx().animate_bool_with_time(resp.id, highlight, 0.12) };
+            if alpha > 0.0 {
+                ui.painter().rect_filled(r.shrink(2.), CornerRadius::same(4), t.selected_row.gamma_multiply(alpha));
+            }
+            if resp.has_focus() {
+                ui.painter().rect_stroke(r.shrink(1.), 4., egui::Stroke::new(1.5, t.accent_text), egui::StrokeKind::Inside);
+            }
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(r.center(), vec2(MODE_GLYPH, MODE_GLYPH)),
+                *icon,
+                if enabled { t.accent_text } else { t.text_tertiary },
+            );
+            if enabled && resp.clicked() {
+                crate::photo::open(app);
+            }
+            resp.on_hover_text(if enabled { *tip } else { tr("Select one image to edit") });
+            continue;
+        }
+        #[cfg(target_os = "macos")]
+        let i = if i > 2 { i - 1 } else { i };
         let resp = ui.interact(r, ui.scope_id().with(("mode", i)), Sense::click()).on_hover_text(*tip);
         a11y::toggle(&resp, tip, i == active);
         if i == active {
             // The current mode lifts with a plain inset, no outline.
             ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(3), t.panel);
         } else if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.hover);
         }
         icons::paint(
             ui.painter(),
@@ -793,7 +822,7 @@ fn pill(ui: &Ui, nav: &mut Nav, canvas: Rect, width: f32, t: &Tokens) -> Rect {
             Color32::from_black_alpha(a),
         );
     }
-    painter.rect_filled(rect, CornerRadius::same(crate::theme::PANEL_RADIUS), t.panel);
+    painter.rect_filled(rect, CornerRadius::same(crate::theme::PANEL_RADIUS), crate::theme::floating_fill(t));
     painter.rect_stroke(rect, CornerRadius::same(crate::theme::PANEL_RADIUS), Stroke::new(1.0, t.border), StrokeKind::Inside);
     rect
 }
@@ -804,12 +833,19 @@ pub(crate) fn tool_cell(ui: &mut Ui, t: &Tokens, r: Rect, id: impl egui::AsIdSal
         ui.label(tip);
     });
     a11y::toggle(&resp, tip, active);
+    let amount = if cfg!(target_os = "macos") && ui.style().animation_time > 0. {
+        ui.ctx().animate_bool_with_time(resp.id.with("selection"), active, 0.12)
+    } else {
+        u8::from(active) as f32
+    };
     if active {
-        crate::theme::accent_box(ui.painter(), t, r, CornerRadius::same(5), t.accent);
-    } else if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), t.hover);
+        crate::theme::accent_box(ui.painter(), t, r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.accent);
+    } else if resp.hovered() || amount > 0. {
+        let tint = if resp.hovered() { t.hover } else { t.selected_row.gamma_multiply(amount) };
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::CONTROL_RADIUS), tint);
     }
-    icons::paint(ui.painter(), glyph_rect(r), icon, if active { t.accent_on } else { t.icon });
+    let glyph = if active { glyph_rect(r).shrink((1. - amount) * 1.5) } else { glyph_rect(r) };
+    icons::paint(ui.painter(), glyph, icon, if active { t.accent_on } else { t.icon });
     resp
 }
 
@@ -964,7 +1000,7 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, anchor: Rect, bottom
             a11y::menu_item(&resp, tr(c.label), "", Some(c.on));
             a11y::own_focus(&resp);
             if c.on || resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.menu_hover);
             }
             crate::board_bar::paint_choice(ui.painter(), r.shrink(5.0), &c.mark, t.menu_text);
             if resp.clicked() {
@@ -1010,7 +1046,7 @@ fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, anchor: Rect, bottom: f32) {
             // The keyboard's item is highlighted like the hovered one.
             a11y::own_focus(&resp);
             if resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r, CornerRadius::same(5), t.menu_hover);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::CONTROL_RADIUS), t.menu_hover);
             }
             // The check, the mark and the name from the row's start, the shortcut at its end.
             let x = |x: f32| crate::widgets::flip_x(rtl, r, x);
@@ -1108,7 +1144,13 @@ mod tests {
                 x += TOOL_CELL + if g.has_flyout() { FLYOUT_GAP + FLYOUT_W } else { 0.0 } + GAP;
             }
             x += TOOL_CELL + GAP; // Actions
-            let end = if board { 2.0 * TOOL_CELL + GAP } else { 5.0 * TOOL_CELL };
+            let end = if board {
+                2.0 * TOOL_CELL + GAP
+            } else if cfg!(target_os = "macos") {
+                6.0 * TOOL_CELL
+            } else {
+                5.0 * TOOL_CELL
+            };
             assert!((x + end - (pill.max.x - PAD)).abs() < 0.01, "board {board}: {} vs {}", x + end, pill.max.x - PAD);
         }
     }
